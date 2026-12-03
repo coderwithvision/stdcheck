@@ -41,10 +41,11 @@ async function run() {
     await step("1. Loading Python (Pyodide " + V + ")", async () => {
       await loadScript(`https://cdn.jsdelivr.net/pyodide/v${V}/full/pyodide.js`);
       py = await loadPyodide();
+      py.setStdout({batched: m => log('   py: ' + m)}); py.setStderr({batched: m => log('   py!: ' + m)});
     }); stage = 1;
     await step("2. Installing numpy, Pillow, lxml, cryptography, openpyxl", async () => {
       await py.loadPackage("micropip");
-      const wanted = ["numpy", "pillow", "lxml", "cryptography", "openpyxl", "requests", "packaging", "et_xmlfile", "typing-extensions"];
+      const wanted = ["numpy", "pillow", "lxml", "cryptography", "openpyxl", "requests", "packaging", "et_xmlfile", "typing-extensions", "ssl", "sqlite3"];
       const later = [];
       for (const n of wanted) {
         try { await py.loadPackage(n); } catch (e) { later.push(n); }
