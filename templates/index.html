@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StdCheck — staged standards processing</title>
+<link rel="manifest" href="/static/manifest.webmanifest">
+<meta name="theme-color" content="#2f5597">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <style>
   :root { --ink:#1f2937; --muted:#6b7280; --line:#d9dde3; --bg:#f6f7f9; --card:#fff; --brand:#2f5597;
           --amber:#FFF2CC; --amber-d:#7F6000; --del:#C00000; --ok:#2e7d32; --bad:#b42318; }
@@ -80,6 +83,22 @@
   td.qcol { background:#fff; } td.qcol button.link { font-size:12px; }
   .qed .arow input { padding:3px 5px; }
   code { background:#eef0f3; padding:1px 4px; border-radius:4px; }
+
+  /* ---- phones and narrow windows ---- */
+  @media (max-width: 760px) {
+    header { flex-wrap:wrap; padding:10px 12px; gap:8px 10px; }
+    header > span:not(.sp):not(.pill):not(#who) { display:none; }
+    header select { max-width:100%; flex:1 1 140px; }
+    main { grid-template-columns: minmax(0,1fr); padding:12px; gap:12px; }
+    #panel, nav { min-width:0; max-width:100%; }
+    nav { flex-direction:row; overflow-x:auto; gap:8px; padding-bottom:4px; -webkit-overflow-scrolling:touch; }
+    nav button { flex:0 0 auto; min-width:150px; max-width:210px; }
+    .card { padding:12px; overflow-x:auto; }
+    table.grid { display:block; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    input[type=text], input[type=number], input[type=file], select { max-width:100%; font-size:16px; }
+    button, .dl a { min-height:38px; }
+    .scroll { max-height:none; }
+  }
 </style>
 <style id="stagecss"></style>
 </head>

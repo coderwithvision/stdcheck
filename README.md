@@ -79,6 +79,15 @@ distance); numbers inside equations are not extracted; unit-less indices ("mecha
 * Full-width tables inside a two-column page no longer mix the two columns (gutter detection is done per page).
 * Upgrading: restart the app, then re-upload referred documents (stored ones from older versions are flagged as stale).
 
+### Online version (v0.10.0)
+
+StdCheck can run online (free Hugging Face Space), sign you in with Google through Firebase (same project as the Life app), keep every project in Firestore in small pieces, and install on an Android phone from Chrome ("Add to Home screen"). Setup steps: [`docs/ONLINE_SETUP.md`](docs/ONLINE_SETUP.md).
+* Sign-in: `stdcheck/auth.py` (only the e-mail addresses in `ALLOWED_EMAILS`). Off when `FIREBASE_PROJECT_ID` is not set, so a copy on your own computer works as before.
+* Storage: `stdcheck/cloud.py`. The local folder stays the working copy; changes are copied to Firestore a moment after each save and a project is rebuilt from Firestore when it is not on the disk.
+* Phones: installable web app (`static/manifest.webmanifest`) and a narrow-screen layout.
+* GitHub Actions run the tests on every push and publish to the Space once `HF_SPACE` and `HF_TOKEN` are set.
+* Not yet verified against the live Firestore (no network in the build environment): open `/api/cloud?test=1` after signing in, which writes, reads and deletes one test document.
+
 ### Citing sentence shown beside the clause number (v0.9.1)
 
 In the "Referred documents detected" table (Stage 2) and the upload table of every odd stage (3, 5, 7 …) each citation now shows the clause number **and the sentence that cites the standard**, with the reference itself highlighted, so you can decide whether the standard is relevant to the product before uploading it.
