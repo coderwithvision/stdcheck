@@ -1,0 +1,12 @@
+IS 1786 : 2008
+HIGH STRENGTH DEFORMED STEEL BARS AND WIRES FOR CONCRETE REINFORCEMENT - SPECIFICATION
+
+1 SCOPE
+1.1 This standard covers deformed steel bars.
+
+2 MATERIAL
+2.1 Steel shall conform to IS 2062 : 2011.
+2.2 The bars shall have a yield stress of not less than 500 MPa.
+
+3 TESTS
+3.1 Tensile tests shall be done as per Clause 5.2 of IS 1608 : 2005.

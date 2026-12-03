@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+/data/
+.env
+.env.*
+*.keystore
+google-services.json
+service-account*.json
+# standards are copyrighted: never commit them
+tests/samples/*.pdf

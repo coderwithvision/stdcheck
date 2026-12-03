@@ -1,0 +1,14 @@
+IS 1608 : 2005
+METALLIC MATERIALS - TENSILE TESTING
+
+1 SCOPE
+1.1 This standard specifies tensile testing.
+
+5 PROCEDURE
+5.1 Test pieces shall be machined.
+5.2 The rate of straining shall be 0.00025 per second. The gauge length is given in Table 1.
+Table 1 Gauge length
+| Diameter | Gauge length |
+| 8 | 40 |
+| 10 | 50 |
+5.3 Elongation shall be reported.

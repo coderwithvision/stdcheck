@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StdCheck — staged standards processing</title>
+<style>
+  :root { --ink:#1f2937; --muted:#6b7280; --line:#d9dde3; --bg:#f6f7f9; --card:#fff; --brand:#2f5597;
+          --amber:#FFF2CC; --amber-d:#7F6000; --del:#C00000; --ok:#2e7d32; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:var(--brand); color:#fff; padding:12px 24px; display:flex; align-items:center; gap:16px; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header .sp { flex:1; }
+  header select, header button { font:inherit; padding:5px 8px; border-radius:6px; border:1px solid rgba(255,255,255,.4); background:rgba(255,255,255,.12); color:#fff; }
+  header select option { color:#000; }
+  main { display:grid; grid-template-columns: 250px 1fr; gap:20px; padding:20px 24px; max-width:1500px; margin:0 auto; }
+  nav { display:flex; flex-direction:column; gap:6px; }
+  nav button { text-align:left; padding:10px 12px; border:1px solid var(--line); background:var(--card); border-radius:8px; cursor:pointer; font:inherit; }
+  nav button.active { border-color:var(--brand); box-shadow:0 0 0 2px rgba(47,85,151,.15); }
+  nav button.locked { color:var(--muted); background:#eef0f3; cursor:default; }
+  nav small { display:block; color:var(--muted); font-size:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:16px; }
+  .card h2 { font-size:16px; margin:0 0 4px; }
+  .card p.help { color:var(--muted); margin:2px 0 12px; }
+  label { display:block; font-weight:500; margin:8px 0 3px; }
+  input[type=text], input[type=number], input[type=file] { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; width:100%; max-width:420px; }
+  input.sm { width:72px; }
+  button.primary { background:var(--brand); color:#fff; border:0; padding:8px 16px; border-radius:6px; font:inherit; cursor:pointer; margin-top:12px; }
+  button.primary:disabled { opacity:.5; cursor:wait; }
+  button.link { background:none; border:0; color:var(--brand); cursor:pointer; font:inherit; padding:0; text-decoration:underline; }
+  .msg { margin-top:10px; padding:8px 10px; border-radius:6px; background:#eef4ff; }
+  .msg.err { background:#fdecea; color:var(--bad); }
+  .msg.ok { background:#e8f5e9; color:var(--ok); }
+  table.grid { border-collapse:collapse; width:100%; }
+  table.grid th, table.grid td { border:1px solid var(--line); padding:5px 8px; vertical-align:top; text-align:left; }
+  table.grid th { background:var(--brand); color:#fff; }
+  .scroll table.grid th { position:sticky; top:0; }
+  .arow { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0; padding:4px 6px; border:1px solid var(--line); border-radius:6px; }
+  tr.head td { background:#e7e6e6; font-weight:600; }
+  tr.chg td { background:var(--amber); }
+  tr.ban td { font-weight:600; font-style:italic; }
+  .pill.warn { background:#fff4ce; color:#7f6000; }
+  select.sm { font:inherit; padding:3px; border:1px solid var(--line); border-radius:6px; }
+  .stagehelp { background:#f1f5fb; border-left:3px solid var(--brand); padding:8px 10px; margin:8px 0; }
+  .legend span { display:inline-block; padding:1px 8px; margin-right:6px; border-radius:4px; font-size:12px; }
+  .tnotes { font-size:12px; margin:4px 0; } .tnotes.old { color:#C00000; }
+  .cref { font-style:italic; font-size:12px; margin:2px 0; }
+  td.cellchg { background:#FFE699; text-decoration:underline; }
+  details.pic { margin-top:4px; font-size:12px; } details.pic summary { cursor:pointer; color:#2F5597; }
+  .annot { margin-top:6px; padding:4px; border-left:3px solid #BF9000; }
+  del { color:var(--del); }
+  ins { color:var(--amber-d); font-weight:600; text-decoration:underline; }
+  .tag { font-size:11px; font-style:italic; color:var(--amber-d); margin-left:6px; }
+  table.inner { border-collapse:collapse; margin:4px 0; font-size:12px; }
+  table.inner td, table.inner th { border:1px solid #999; padding:2px 6px; }
+  table.inner.old { color:var(--del); text-decoration:line-through; }
+  .scroll { max-height:620px; overflow:auto; border:1px solid var(--line); border-radius:6px; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#eef0f3; }
+  .pill.bad { background:#fdecea; color:var(--bad); } .pill.ok { background:#e8f5e9; color:var(--ok); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .dl a { display:inline-block; margin-right:8px; padding:5px 10px; border:1px solid var(--line); border-radius:6px; text-decoration:none; color:var(--brand); background:#fff; }
+  .hidden { display:none; }
+  .qchip { margin:2px 0; padding:2px 6px; border-radius:5px; background:#eef4ff; border-left:3px solid var(--brand); font-size:13px; }
+  .qchip.qnew { background:#fff8e1; border-left-color:#BF9000; } .qchip.qai { border-left-style:dashed; }
+  .qunc { margin:3px 0; font-size:12px; color:var(--amber-d); background:#fff4ce; padding:2px 6px; border-radius:5px; }
+  .tb { display:inline-block; padding:2px 8px; border-radius:5px; font-size:12.5px; font-weight:600; border-left:4px solid #888; background:#f1f1f1; cursor:default; }
+  .tb.g-Requirement { background:#e3efff; border-color:#2f6fd0; } .tb.g-Conformity { background:#e0f5f3; border-color:#1b9a8f; }
+  .tb.g-Test { background:#efe6fb; border-color:#7a4cc2; } .tb.g-Manufacturing { background:#fdebd8; border-color:#e08a1e; }
+  .tb.g-Not { background:#fff6cc; border-color:#c9a100; } .tb.g-Informative { background:#eeeeee; border-color:#888; }
+  .tb.g-Structure { background:#f7f7f7; border-color:#ccc; color:#777; font-weight:400; } .tb.g-Unclear { background:#fdecea; border-color:var(--bad); }
+  .tbalso { font-size:12px; color:#555; margin-top:2px; } .tbrev { font-size:12px; color:#7f6000; background:#fff4ce; border-radius:4px; padding:0 5px; margin-left:4px; }
+  .cmp { display:inline-block; padding:2px 9px; border-radius:5px; font-size:12.5px; font-weight:700; }
+  .cmp.complies { background:#c6efce; color:#1e6b2e; } .cmp.not-complies { background:#ffc7ce; color:#9c0006; } .cmp.not-applicable { background:#e7e6e6; color:#444; }
+  .cmp.not-provided { background:#ffeb9c; color:#7f6000; } .cmp.tbj { background:#ddebf7; color:#1f4e79; } .cmp.ne { color:#999; font-weight:400; }
+  .obs { font-size:12.5px; } .obs div { margin:2px 0; } .finding { font-size:13px; margin:4px 0; padding:4px 8px; border-left:3px solid #c9a100; background:#fffaf0; }
+  .cite { margin:0 0 7px; font-size:13px; } .cite b { white-space:nowrap; } .cite .ct { color:#333; display:block; margin-top:1px; line-height:1.35; }
+  .cite mark { background:#ffe58f; padding:0 2px; border-radius:2px; } .cite .rl { font-size:11.5px; color:#7f6000; background:#fff4ce; border-radius:4px; padding:0 5px; margin-left:4px; }
+  .finding.conflict { border-color:#c00000; background:#fff5f5; } .tbwhy { font-size:11.5px; color:#777; margin-top:2px; } .catpills .pill { cursor:pointer; margin:2px 3px 2px 0; } .catpills .pill.sel { outline:2px solid var(--brand); }
+  td.qcol { background:#fff; } td.qcol button.link { font-size:12px; }
+  .qed .arow input { padding:3px 5px; }
+  code { background:#eef0f3; padding:1px 4px; border-radius:4px; }
+</style>
+<style id="stagecss"></style>
+</head>
+<body>
+<header>
+  <h1>StdCheck</h1><span>staged processing of standards</span><span id="ver" title="If this does not read 0.6.0 (extraction rev 6), an old copy of the app is running" style="opacity:.7;font-size:12px">v{{ version }}</span><span class="sp"></span>
+  <span id="ai" class="pill" style="background:rgba(255,255,255,.2)">{{ 'AI fallback: on' if ai_enabled else 'AI fallback: off (rules only)' }}</span>
+  <select id="proj"></select><button id="newproj">New project</button>
+</header>
+<main>
+<nav id="nav"></nav>
+<section id="panel"></section>
+</main>
+
+<script>
+const LOCKED = [];
+const COLOR_NAMES = {3:"blue",4:"purple",5:"green",6:"orange",7:"teal",8:"pink"};
+let pid = null, tab = 1, state = null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const MON = ["","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+async function api(url, opt) {
+  const r = await fetch(url, opt); let j = {};
+  try { j = await r.json(); } catch(e) {}
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function loadProjects(selectId) {
+  const ps = await api("/api/projects");
+  const sel = $("#proj"); sel.innerHTML = ps.map(p => `<option value="${p.id}">${esc(p.name)} (${p.created})</option>`).join("");
+  if (!ps.length) { const p = await api("/api/projects", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name:"My first project"})}); return loadProjects(p.id); }
+  pid = selectId || pid || ps[ps.length-1].id; sel.value = pid; await refresh();
+}
+$("#proj").onchange = e => { pid = e.target.value; refresh(); };
+$("#newproj").onclick = async () => {
+  const name = prompt("Project name (e.g. the product or standard being checked)"); if (!name) return;
+  const p = await api("/api/projects", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name})}); loadProjects(p.id);
+};
+async function refresh() { state = await api(`/api/p/${pid}/state`); renderNav(); render(); }
+
+function stageTitle(e) {
+  return e.kind === "referred" ? `Referred documents${e.level > 1 ? " (level " + e.level + ")" : ""}` : `Amendments to referred${e.level > 1 ? " (level " + e.level + ")" : ""}`;
+}
+function renderNav() {
+  const s1 = state.stage1, s2 = state.stage2;
+  let h = `<button class="${tab==1?'active':''}" onclick="go(1)">1 · Master → checklist<small>${s1 ? s1.rows+' rows · '+esc(s1.meta.master_id||'') : 'not done'}</small></button>`;
+  h += `<button class="${tab==2?'active':''} ${s1?'':'locked'}" onclick="${s1?'go(2)':''}">2 · Amendments<small>${s2 ? (s2.log.length ? s2.log.length+' instructions processed' : 'done (no amendments)') : (s1?'ready':'needs stage 1')}</small></button>`;
+  const st = state.staged || [];
+  for (const e of st) {
+    const sub = e.kind === "referred" ? (e.built ? `${e.requests.filter(r=>r.state==='uploaded').length} of ${e.requests.length} documents · ${e.rows} rows` : `${e.requests.length} document(s) cited`) : (e.built ? `${e.rows} rows` : "optional – can be skipped");
+    h += `<button class="${tab==e.stage?'active':''}" onclick="go(${e.stage})">${e.stage} · ${stageTitle(e)}<small>${sub}</small></button>`;
+  }
+  if (s2 && !st.length) h += `<button class="locked" disabled>3 · Referred documents<small>no referred standard found</small></button>`;
+  else if (!s2) h += `<button class="locked" disabled>3+ · Referred documents &amp; their amendments<small>needs stage 2</small></button>`;
+  const last = st[st.length-1];
+  if (last && last.built && last.kind === "amendments" && !last.next) h += `<div class="stagehelp" style="font-size:12px">No further references were found – the chain of referred documents is complete.</div>`;
+  h += `<button class="${tab==='A'?'active':''} ${s2?'':'locked'}" onclick="${s2?"go('A')":''}">Eval A · Objectification<small>${s2 ? 'quantities, units, tolerances per sentence' : 'needs stage 2'}</small></button>`;
+  h += `<button class="${tab==='B'?'active':''} ${s2?'':'locked'}" onclick="${s2?"go('B')":''}">Eval B · Type of sentence<small>${s2 ? 'requirement, test, process, definition, scope …' : 'needs stage 2'}</small></button>`;
+  h += `<button class="${tab==='C'?'active':''} ${s2?'':'locked'}" onclick="${s2?"go('C')":''}">Eval C · Test reports<small>${s2 ? 'observations and compliance per sentence' : 'needs stage 2'}</small></button>`;
+  for (const [n,t,d] of LOCKED) h += `<button class="locked" disabled>${n? n+' · ':''}${t}<small>${d} — next round</small></button>`;
+  $("#nav").innerHTML = h;
+}
+function go(n) { tab = n; renderNav(); render(); }
+function render() { tab === 'A' ? renderEvalA() : tab === 'B' ? renderEvalB() : tab === 'C' ? renderEvalC() : tab == 1 ? renderStage1() : tab == 2 ? renderStage2() : renderStaged(tab); }
+
+// ---------- rendering of checklist rows
+let REG = {};
+function segHtml(row) {
+  return row.segments.map(s => s.deleted_by ? `<del title="deleted by ${esc(s.deleted_by)}">${esc(s.text)}</del>` : s.added_by ? `<ins class="i${(REG[s.added_by]||{}).stage||2}">${esc(s.text)}</ins>` : esc(s.text)).join("");
+}
+function notesHtml(c, old, changed) {
+  const ns = c.notes || []; if (!ns.length) return "";
+  const ch = new Set(changed || []);
+  return `<div class="tnotes ${old?'old':''}">` + ns.map((n,i) => {
+    const t = `<b>${esc(n.label)}</b> ${esc(n.text)}`;
+    return `<div>${old ? `<del>${t}</del>` : ch.has(i) ? `<ins>${t}</ins>` : t}</div>`;
+  }).join("") + "</div>";
+}
+function pictureHtml(c) {
+  if (!c.image) return "";
+  const stale = c.image_stale ? " (picture shows the original, before the amendment)" : "";
+  return `<details class="pic"><summary>Show table as printed${stale}</summary><img style="max-width:100%" src="/api/p/${pid}/assets/${c.image}"></details>`;
+}
+function tableHtml(c, old, v) {
+  v = v || {};
+  if (c.as_image && c.image) return `<div class="cref">${esc(c.clause_ref || "")}</div><img style="max-width:100%" src="/api/p/${pid}/assets/${c.image}"><details class="pic"><summary>Text read from the scan (may contain errors)</summary>` + tableGridHtml(c, old, v) + `</details>`;
+  return tableGridHtml(c, old, v);
+}
+function tableGridHtml(c, old, v) {
+  if (!c.rows || !c.rows.length) return (c.image ? "" : "<i>[table content not extracted]</i>") + pictureHtml(c);
+  const chg = new Set((v.changed_cells || []).map(x => x[0] + "," + x[1]));
+  const grid = `<table class="inner ${old?'old':''}">` + c.rows.map((r,ri) => "<tr>"+r.map((x,ci) => {
+    const tag = ri ? "td" : "th", mark = chg.has(ri+","+ci) && !old ? ' class="cellchg"' : "";
+    return `<${tag}${mark}>${esc(x)}</${tag}>`;
+  }).join("")+"</tr>").join("") + "</table>";
+  return (c.clause_ref ? `<div class="cref">${esc(c.clause_ref)}</div>` : "") + grid + notesHtml(c, old, v.changed_notes) + pictureHtml(c);
+}
+function annotHtml(r) {
+  return (r.annotations || []).map(a => `<div class="annot"><ins>${esc(a.text)}</ins>` +
+    (a.images || []).map(p => `<div><img style="max-width:320px" src="/api/p/${pid}/assets/${p}"></div>`).join("") + "</div>").join("");
+}
+function rowsHtml(doc) {
+  REG = doc.amendments || {};
+  const names = {}; for (const [k,v] of Object.entries(doc.amendments||{})) names[k] = v.short || v.label;
+  return doc.rows.map(r => {
+    const tags = (r.tags||[]).map(t => names[t]).filter(Boolean);
+    const tag = tags.length ? `<span class="tag t${r.stage}">[${esc(tags.join(" | "))}]</span>` : "";
+    const cls = r.banner ? `st${r.stage} ban` : (r.type==="heading" && !r.origin_std) ? "head" : (r.status!=="original" ? `st${r.stage}` : "");
+    let body;
+    if (r.type==="heading" || r.type==="sentence") body = (r.type==="heading"?"<b>":"")+segHtml(r)+(r.type==="heading"?"</b>":"")+tag;
+    else body = r.versions.map(v => `<div><b ${v.deleted_by?'style="color:#C00000;text-decoration:line-through"':''}>${esc(r.label)}${v.content.caption?" — "+esc(v.content.caption):""}</b>` +
+        (r.type==="table" ? tableHtml(v.content, !!v.deleted_by, v) : `<div>${v.content.image ? `<img style="max-width:360px" src="/api/p/${pid}/assets/${v.content.image}">` : "<i>[figure image not extracted]</i>"}</div>`) + "</div>").join("") + annotHtml(r) + tag;
+    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td>${body}</td></tr>`;
+  }).join("");
+}
+function applyColors(colors) {
+  $("#stagecss").textContent = Object.entries(colors || {}).map(([st,c]) =>
+    `tr.st${st} td{background:#${c.fill}} ins.i${st}{color:#${c.dark}} .tag.t${st}{color:#${c.dark}} .legend .l${st}{background:#${c.fill};color:#${c.dark}}`).join("\n");
+}
+function legendHtml(doc) {
+  const by = {}; for (const a of Object.values(doc.amendments || {})) (by[a.stage] ||= new Set()).add(a.short || a.label);
+  return `<div class="legend" style="margin:6px 0">` + Object.entries(by).map(([st, n]) => `<span class="l${st}">Stage ${st} (${(doc.colors[st]||{}).name||""}): ${esc([...n].slice(0,6).join(", "))}${n.size>6?" …":""}</span>`).join("") + `</div>`;
+}
+async function showDoc(stage, el) {
+  const doc = await api(`/api/p/${pid}/doc/${stage}`);
+  applyColors(doc.colors);
+  el.innerHTML = legendHtml(doc) + `<div class="scroll"><table class="grid"><thead><tr><th style="width:60px">Sr. No.</th><th style="width:110px">Clause No.</th><th>Requirement (sentence / table / figure)</th></tr></thead><tbody>${rowsHtml(doc)}</tbody></table></div>`;
+}
+function downloads(stage, q) {
+  return `<div class="dl"><b>Download:</b> ` + ["xlsx","docx","json"].map(f => `<a href="/api/p/${pid}/export/${stage}/${f}${q||""}">${f.toUpperCase()}</a>`).join("") + `</div>`;
+}
+
+// ---------- Evaluation A: objectification
+let EA = {stage: null, data: null, doc: null, filter: "all", editing: null};
+function eaStages() { const l = [2]; for (const e of (state.staged || [])) if (e.built) l.push(e.stage); return l; }
+async function renderEvalA() {
+  const stages = eaStages();
+  if (!stages.includes(EA.stage)) EA.stage = stages[stages.length-1];
+  const st = EA.stage;
+  EA.data = await api(`/api/p/${pid}/evala/${st}`);
+  EA.doc = await api(`/api/p/${pid}/doc/${st}`);
+  applyColors(EA.doc.colors); REG = EA.doc.amendments || {};
+  paintEvalA();
+}
+function eaChips(res) {
+  if (!res) return "";
+  const qs = res.quantities || [];
+  let h = qs.map(q => `<div class="qchip${q.added_by ? ' qnew' : ''}${q.source==='ai'?' qai':''}" title="${esc(q.text||'')}"><b>${esc((q.qualifier ? q.qualifier + ': ' : '') + q.name)}</b> – ${esc(q.display.split(' – ').slice(1).join(' – ') || q.display)}</div>`).join("");
+  if (res.uncertain) h += `<div class="qunc">Some numbers in this sentence could not be explained — check it.</div>`;
+  return h;
+}
+function eaEditor(uid, res) {
+  const rows = (res.quantities.length ? res.quantities : [{}]).map((q,i) => eaEditRow(q)).join("");
+  return `<div class="qed" id="qed">${rows}<div class="row" style="margin-top:6px"><button class="link" onclick="eaAddRow()">+ add value</button><span style="flex:1"></span>
+    <button class="primary" style="margin:0;padding:4px 12px" onclick="eaSave('${uid}')">Save</button>
+    <button class="link" onclick="eaCancel()">Cancel</button><button class="link" onclick="eaReset('${uid}')">Back to automatic</button></div></div>`;
+}
+function eaEditRow(q) {
+  const v = x => esc(x ?? "");
+  return `<div class="arow qrow"><input type="text" class="f-name" placeholder="Parameter" value="${v(q.name)}" style="width:150px">
+    <input type="text" class="f-value" placeholder="value" value="${v(q.value)}" style="width:70px">
+    <input type="text" class="f-value2" placeholder="to" value="${v(q.value2)}" style="width:60px">
+    <input type="text" class="f-tol" placeholder="± tol" value="${v((q.tol||'').replace(/^±\s*/, ''))}" style="width:60px">
+    <input type="text" class="f-unit" placeholder="unit" value="${v(q.unit)}" style="width:80px">
+    <select class="sm f-limit">${['','min','max','<','>','≈'].map(o => `<option value="${o}" ${(q.limit||'')===o?'selected':''}>${o||'—'}</option>`).join("")}</select>
+    <button class="link" onclick="this.parentNode.remove()">remove</button></div>`;
+}
+function eaAddRow() { $("#qed .row").insertAdjacentHTML("beforebegin", eaEditRow({})); }
+function eaCancel() { EA.editing = null; paintEvalA(); }
+function eaStartEdit(uid) { EA.editing = uid; paintEvalA(); }
+async function eaSave(uid) {
+  const items = [...document.querySelectorAll("#qed .qrow")].map(r => ({name: r.querySelector(".f-name").value, value: r.querySelector(".f-value").value,
+    value2: r.querySelector(".f-value2").value, tol: r.querySelector(".f-tol").value, unit: r.querySelector(".f-unit").value, limit: r.querySelector(".f-limit").value}));
+  const j = await api(`/api/p/${pid}/evala/${EA.stage}/row/${uid}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({quantities: items})});
+  EA.data.results[uid] = j.row; EA.data.summary = j.summary; EA.editing = null; paintEvalA();
+}
+async function eaReset(uid) {
+  const j = await api(`/api/p/${pid}/evala/${EA.stage}/row/${uid}`, {method:"DELETE"});
+  EA.data.results[uid] = j.row; EA.data.summary = j.summary; EA.editing = null; paintEvalA();
+}
+async function eaRun() {
+  const b = $("#earun"); b.disabled = true; b.textContent = "Reading…";
+  const ai = $("#eaai") ? $("#eaai").checked : false;
+  const j = await api(`/api/p/${pid}/evala/${EA.stage}/run`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ai})});
+  EA.data = {done:true, summary:j.summary, results:j.results, ai:j.ai, ai_available:EA.data.ai_available}; paintEvalA();
+}
+function eaSetStage(v) { EA.stage = +v; EA.editing = null; renderEvalA(); }
+function eaSetFilter(v) { EA.filter = v; paintEvalA(); }
+function paintEvalA() {
+  const d = EA.data, doc = EA.doc, st = EA.stage;
+  const stages = eaStages();
+  let h = `<div class="card"><h2>Evaluation A — Objectification of requirements</h2>
+    <p class="help">Every numerical, measurable value with its unit is listed in the column just beside the sentence it comes from – parameter, value, tolerance and limit (min / max) – so the limits and tolerances can be read sentence by sentence. Values from amendment text carry the amendment colour. Anything can be corrected by hand; corrections survive a re-run.</p>
+    <div class="row"><label style="margin:0">Take the output of</label>
+      <select class="sm" onchange="eaSetStage(this.value)">${stages.map(k => `<option value="${k}" ${k===st?'selected':''}>${k === 2 ? 'Stage 2 (master + amendments)' : 'Stage ' + k}</option>`).join("")}</select>
+      <button class="primary" id="earun" style="margin:0" onclick="eaRun()">${d.done ? 'Re-run' : 'Run objectification'}</button>
+      ${d.ai_available ? `<label style="margin:0;font-weight:400"><input type="checkbox" id="eaai" ${d.ai?'checked':''}> ask the AI about sentences the rules are unsure of</label>` : ''}
+    </div>`;
+  if (!d.done) { $("#panel").innerHTML = h + `</div>`; return; }
+  const sm = d.summary;
+  h += `<div class="row" style="margin-top:10px"><span class="pill ok">${sm.quantities} values in ${sm.with_quantities} of ${sm.rows} rows</span>
+      ${sm.uncertain ? `<span class="pill warn">${sm.uncertain} sentence(s) to check</span>` : ''}${sm.edited ? `<span class="pill">${sm.edited} edited by hand</span>` : ''}
+      <span style="flex:1"></span><label style="margin:0;font-weight:400">Show</label>
+      <select class="sm" onchange="eaSetFilter(this.value)">${[["all","all rows"],["with","rows with values"],["unc","sentences to check"],["edit","edited rows"]].map(([v,t]) => `<option value="${v}" ${EA.filter===v?'selected':''}>${t}</option>`).join("")}</select></div>
+    <div style="margin-top:8px">${downloads(st, "?eval=a")}</div></div>`;
+  const names = {}; for (const [k,v] of Object.entries(doc.amendments||{})) names[k] = v.short || v.label;
+  const body = doc.rows.filter(r => {
+    const res = d.results[r.uid];
+    if (EA.filter === "with") return res && res.quantities.length;
+    if (EA.filter === "unc") return res && res.uncertain;
+    if (EA.filter === "edit") return res && res.edited;
+    return true;
+  }).map(r => {
+    const res = d.results[r.uid];
+    const tags = (r.tags||[]).map(t => names[t]).filter(Boolean);
+    const tag = tags.length ? `<span class="tag t${r.stage}">[${esc(tags.join(" | "))}]</span>` : "";
+    const cls = r.banner ? `st${r.stage} ban` : (r.type==="heading" && !r.origin_std) ? "head" : (r.status!=="original" ? `st${r.stage}` : "");
+    let req;
+    if (r.type==="heading" || r.type==="sentence") req = (r.type==="heading"?"<b>":"")+segHtml(r)+(r.type==="heading"?"</b>":"")+tag;
+    else req = `<details><summary><b>${esc(r.label)}${r.versions.length && r.versions[r.versions.length-1].content.caption ? " — " + esc(r.versions[r.versions.length-1].content.caption) : ""}</b></summary>` +
+        (r.type==="table" ? r.versions.map(v => tableHtml(v.content, !!v.deleted_by, v)).join("") : "<i>figure</i>") + `</details>` + tag;
+    let q = "";
+    if (res) {
+      q = EA.editing === r.uid ? eaEditor(r.uid, res) : eaChips(res) + `<div><button class="link" onclick="eaStartEdit('${r.uid}')">${res.edited ? 'edited · change' : 'edit'}</button></div>`;
+    }
+    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td>${req}</td><td class="qcol">${q}</td></tr>`;
+  }).join("");
+  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid"><thead><tr><th style="width:60px">Sr. No.</th><th style="width:100px">Clause No.</th><th>Requirement (sentence / table / figure)</th><th style="width:330px">Quantitative parameters</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+// ---------- Evaluation B: type of sentence
+let EB = {stage: null, data: null, doc: null, a: null, filter: "all", editing: null};
+async function renderEvalB() {
+  const stages = eaStages();
+  if (!stages.includes(EB.stage)) EB.stage = stages[stages.length-1];
+  const st = EB.stage;
+  EB.data = await api(`/api/p/${pid}/evalb/${st}`);
+  EB.doc = await api(`/api/p/${pid}/doc/${st}`);
+  try { const a = await api(`/api/p/${pid}/evala/${st}`); EB.a = a.done ? a : null; } catch (e) { EB.a = null; }
+  applyColors(EB.doc.colors); REG = EB.doc.amendments || {};
+  paintEvalB();
+}
+async function ebRun() {
+  const b = $("#ebrun"); b.disabled = true; b.textContent = "Reading…";
+  const ai = $("#ebai") ? $("#ebai").checked : false;
+  const j = await api(`/api/p/${pid}/evalb/${EB.stage}/run`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ai})});
+  EB.data = j; paintEvalB();
+}
+function ebSetStage(v) { EB.stage = +v; EB.editing = null; renderEvalB(); }
+function ebFilter(v) { EB.filter = v; paintEvalB(); }
+function ebEdit(uid) { EB.editing = uid; paintEvalB(); }
+async function ebSave(uid, cat) {
+  const j = await api(`/api/p/${pid}/evalb/${EB.stage}/row/${uid}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({category: cat})});
+  EB.data.results[uid] = j.row; EB.data.summary = j.summary; EB.editing = null; paintEvalB();
+}
+async function ebReset(uid) {
+  const j = await api(`/api/p/${pid}/evalb/${EB.stage}/row/${uid}`, {method:"DELETE"});
+  if (j.row) EB.data.results[uid] = j.row; else delete EB.data.results[uid];
+  EB.data.summary = j.summary; EB.editing = null; paintEvalB();
+}
+function ebCell(uid, res) {
+  if (!res) return "";
+  const cats = Object.fromEntries(EB.data.categories.map(c => [c.key, c]));
+  const g = (res.group || "").split(" ")[0];
+  if (EB.editing === uid) {
+    return `<select class="sm" id="ebsel">${EB.data.categories.map(c => `<option value="${c.key}" ${c.key===res.category?'selected':''}>${esc(c.label)}</option>`).join("")}</select>
+      <button class="primary" style="margin:0;padding:3px 10px" onclick="ebSave('${uid}', $('#ebsel').value)">Set</button>
+      <button class="link" onclick="ebEdit(null)">Cancel</button><button class="link" onclick="ebReset('${uid}')">Back to automatic</button>
+      <div class="tbwhy">${esc((cats[res.category]||{}).help||"")}</div>`;
+  }
+  const src = res.source === 'ai' ? ' · AI' : res.edited ? ' · set by hand' : '';
+  return `<span class="tb g-${g}" title="${esc((cats[res.category]||{}).help||"")}">${esc(res.label)}</span>${res.review ? '<span class="tbrev">check</span>' : ''}` +
+    (res.also ? `<div class="tbalso">also: ${esc((cats[res.also]||{}).label||res.also)}</div>` : "") +
+    (res.optional_wording ? `<div class="tbalso">contains optional wording</div>` : "") +
+    `<div class="tbwhy">${esc((res.reasons||[]).join("; "))}${src}</div><div><button class="link" onclick="ebEdit('${uid}')">change</button></div>`;
+}
+function paintEvalB() {
+  const d = EB.data, doc = EB.doc, st = EB.stage, stages = eaStages();
+  let h = `<div class="card"><h2>Evaluation B — Type of each sentence</h2>
+    <p class="help">Every sentence, table and figure is placed in one category, shown in a new column (beside the quantitative parameters of Evaluation A when that has been run). The reading uses the wording and the headings above the clause. Rows marked <i>check</i> are the ones the rules were unsure of; any row can be changed by hand and the change survives a re-run.</p>
+    <div class="row"><label style="margin:0">Take the output of</label>
+      <select class="sm" onchange="ebSetStage(this.value)">${stages.map(k => `<option value="${k}" ${k===st?'selected':''}>${k === 2 ? 'Stage 2 (master + amendments)' : 'Stage ' + k}</option>`).join("")}</select>
+      <button class="primary" id="ebrun" style="margin:0" onclick="ebRun()">${d.done ? 'Re-run' : 'Classify sentences'}</button>
+      ${d.ai_available ? `<label style="margin:0;font-weight:400"><input type="checkbox" id="ebai" ${d.ai?'checked':''}> ask the AI about the rows the rules are unsure of</label>` : ''}
+    </div>`;
+  if (!d.done) { $("#panel").innerHTML = h + `</div>`; return; }
+  const sm = d.summary, cats = d.categories;
+  h += `<div class="catpills" style="margin-top:10px"><span class="pill ${EB.filter==='all'?'sel':''}" onclick="ebFilter('all')">all ${sm.classified}</span>` +
+    cats.filter(c => sm.counts[c.key]).map(c => `<span class="pill ${EB.filter===c.key?'sel':''}" onclick="ebFilter('${c.key}')" title="${esc(c.help)}">${esc(c.label)} ${sm.counts[c.key]}</span>`).join("") + `</div>
+    <div class="row" style="margin-top:6px">${sm.review ? `<span class="pill warn" style="cursor:pointer" onclick="ebFilter('review')">${sm.review} row(s) to check</span>` : ''}
+      ${sm.edited ? `<span class="pill" style="cursor:pointer" onclick="ebFilter('edit')">${sm.edited} set by hand</span>` : ''}
+      ${sm.ai ? `<span class="pill">${sm.ai} read by AI</span>` : ''}<span class="pill ok">${sm.needs_evaluation} rows need a compliance evaluation</span></div>
+    <div style="margin-top:8px">${downloads(st, "?eval=b")}</div></div>`;
+  const names = {}; for (const [k,v] of Object.entries(doc.amendments||{})) names[k] = v.short || v.label;
+  const body = doc.rows.filter(r => {
+    const res = d.results[r.uid];
+    if (EB.filter === "all") return true;
+    if (!res) return false;
+    if (EB.filter === "review") return res.review;
+    if (EB.filter === "edit") return res.edited;
+    return res.category === EB.filter;
+  }).map(r => {
+    const res = d.results[r.uid];
+    const tags = (r.tags||[]).map(t => names[t]).filter(Boolean);
+    const tag = tags.length ? `<span class="tag t${r.stage}">[${esc(tags.join(" | "))}]</span>` : "";
+    const cls = r.banner ? `st${r.stage} ban` : (r.type==="heading" && !r.origin_std) ? "head" : (r.status!=="original" ? `st${r.stage}` : "");
+    let req;
+    if (r.type==="heading" || r.type==="sentence") req = (r.type==="heading"?"<b>":"")+segHtml(r)+(r.type==="heading"?"</b>":"")+tag;
+    else req = `<details><summary><b>${esc(r.label)}${r.versions.length && r.versions[r.versions.length-1].content.caption ? " — " + esc(r.versions[r.versions.length-1].content.caption) : ""}</b></summary>` +
+        (r.type==="table" ? r.versions.map(v => tableHtml(v.content, !!v.deleted_by, v)).join("") : "<i>figure</i>") + `</details>` + tag;
+    const acol = EB.a ? `<td class="qcol">${eaChips((EB.a.results||{})[r.uid])}</td>` : "";
+    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td>${req}</td>${acol}<td class="qcol">${ebCell(r.uid, res)}</td></tr>`;
+  }).join("");
+  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid"><thead><tr><th style="width:60px">Sr. No.</th><th style="width:100px">Clause No.</th><th>Requirement (sentence / table / figure)</th>${EB.a ? '<th style="width:260px">Quantitative parameters (Eval A)</th>' : ''}<th style="width:270px">Type of sentence (Eval B)</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+// ---------- Evaluation C: test reports
+let EC = {stage: null, data: null, doc: null, b: null, filter: "all", editing: null};
+const CMPCLS = {"complies":"complies","not-complies":"not-complies","not applicable":"not-applicable","not provided":"not-provided"};
+async function renderEvalC() {
+  const stages = eaStages();
+  if (!stages.includes(EC.stage)) EC.stage = stages[stages.length-1];
+  const st = EC.stage;
+  EC.data = await api(`/api/p/${pid}/evalc/${st}`);
+  EC.doc = await api(`/api/p/${pid}/doc/${st}`);
+  const b = await api(`/api/p/${pid}/evalb/${st}`); EC.b = b.done ? b : null;
+  applyColors(EC.doc.colors); REG = EC.doc.amendments || {};
+  paintEvalC();
+}
+function ecSetStage(v) { EC.stage = +v; EC.editing = null; renderEvalC(); }
+function ecFilter(v) { EC.filter = v; paintEvalC(); }
+function ecEdit(uid) { EC.editing = uid; paintEvalC(); }
+async function ecUpload() {
+  const f = $("#ecfiles").files; if (!f.length) return;
+  const fd = new FormData(); for (const x of f) fd.append("files", x);
+  $("#ecmsg").innerHTML = `<div class="msg">Reading the report(s)…</div>`;
+  try { const j = await api(`/api/p/${pid}/evalc/reports`, {method:"POST", body:fd}); EC.data = {...EC.data, ...j}; paintEvalC(); }
+  catch(e) { $("#ecmsg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+async function ecDelReport(id) { const j = await api(`/api/p/${pid}/evalc/reports/${id}`, {method:"DELETE"}); EC.data = {...EC.data, ...j}; paintEvalC(); }
+async function ecProduct() { await api(`/api/p/${pid}/evalc/product`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({product: $("#ecprod").value})}); EC.data.product = $("#ecprod").value; }
+async function ecRun() {
+  const b = $("#ecrun"); b.disabled = true; b.textContent = "Evaluating…";
+  await ecProduct();
+  const ai = $("#ecai") ? $("#ecai").checked : false;
+  try { const j = await api(`/api/p/${pid}/evalc/${EC.stage}/run`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ai})}); EC.data = j; const bb = await api(`/api/p/${pid}/evalb/${EC.stage}`); EC.b = bb.done ? bb : null; paintEvalC(); }
+  catch(e) { $("#ecmsg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; b.disabled = false; b.textContent = "Evaluate"; }
+}
+async function ecSave(uid) {
+  const body = {compliance: $("#ecsel").value, observation: $("#ecwhy").value};
+  try { const j = await api(`/api/p/${pid}/evalc/${EC.stage}/row/${uid}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+    EC.data.results[uid] = j.row; EC.data.summary = j.summary; EC.editing = null; paintEvalC(); }
+  catch(e) { $("#ecerr").textContent = e.message; }
+}
+async function ecReset(uid) {
+  const j = await api(`/api/p/${pid}/evalc/${EC.stage}/row/${uid}`, {method:"DELETE"});
+  EC.data.results[uid] = j.row; EC.data.summary = j.summary; EC.editing = null; paintEvalC();
+}
+function ecCell(uid, res) {
+  if (!res) return "";
+  if (EC.editing === uid) {
+    return `<select class="sm" id="ecsel">${EC.data.compliance.map(c => `<option value="${c.key}" ${c.key===res.compliance?'selected':''}>${esc(c.label)}</option>`).join("")}</select>
+      <textarea id="ecwhy" rows="2" style="width:100%;margin-top:4px" placeholder="Justification (required unless 'Not provided')"></textarea>
+      <div class="row"><button class="primary" style="margin:0;padding:3px 10px" onclick="ecSave('${uid}')">Set</button><button class="link" onclick="ecEdit(null)">Cancel</button>
+      <button class="link" onclick="ecReset('${uid}')">Back to automatic</button></div><div id="ecerr" class="msg err" style="padding:0"></div>`;
+  }
+  if (res.evaluated === false) return `<span class="cmp ne">not evaluated</span>`;
+  const lab = (EC.data.compliance.find(c => c.key === res.compliance) || {}).label || "To be judged";
+  const cls = CMPCLS[res.compliance] || "tbj";
+  return `<span class="cmp ${cls}">${esc(lab)}</span>${res.source==='ai' ? ' <small>AI</small>' : res.edited ? ' <small>by hand</small>' : ''}<div><button class="link" onclick="ecEdit('${uid}')">change</button></div>`;
+}
+function paintEvalC() {
+  const d = EC.data, doc = EC.doc, st = EC.stage, stages = eaStages();
+  let h = `<div class="card"><h2>Evaluation C — Test reports against the standard</h2>
+    <p class="help">Upload the test report(s) of the product. Every requirement that needs a check gets <b>observations</b> and one of four compliance values: <i>complies</i>, <i>not complies</i>, <i>not applicable</i>, <i>not provided</i>.
+    Numerical limits (from Evaluation A) are compared with the values reported; requirements the reports never mention are <i>not provided</i>. Wherever the reports contradict each other, or say “pass” for a value that fails, the observations say so.
+    What the rules cannot judge (appearance, marking, method followed …) stays <i>To be judged</i> with the report lines shown, or is judged by the AI when one is configured. <i>Not applicable</i> is always a judgement and needs a reason.</p>
+    <div class="row"><label style="margin:0">Take the output of</label>
+      <select class="sm" onchange="ecSetStage(this.value)">${stages.map(k => `<option value="${k}" ${k===st?'selected':''}>${k === 2 ? 'Stage 2 (master + amendments)' : 'Stage ' + k}</option>`).join("")}</select></div>
+    <label>Test report(s) — PDF, DOCX or TXT</label>
+    <div class="row"><input type="file" id="ecfiles" multiple accept=".pdf,.docx,.txt,.md"><button class="primary" style="margin:0" onclick="ecUpload()">Add</button></div><div id="ecmsg"></div>
+    ${d.reports.length ? `<table class="grid" style="margin-top:8px"><tbody>${d.reports.map(r => `<tr><td>${esc(r.filename)}</td><td>${r.facts} numerical value(s) found</td><td>${(r.warnings||[]).map(esc).join("<br>")}</td><td><button class="link" onclick="ecDelReport('${r.id}')">remove</button></td></tr>`).join("")}</tbody></table>` : ''}
+    <label>Product under evaluation (type, grade, size … — used to pick the limits that apply and to judge applicability)</label>
+    <input type="text" id="ecprod" value="${esc(d.product||'')}" placeholder="e.g. OPC 43 grade cement in 50 kg bags" onchange="ecProduct()">
+    <div class="row" style="margin-top:8px"><button class="primary" id="ecrun" style="margin:0" onclick="ecRun()" ${d.reports.length ? '' : 'disabled'}>${d.done ? 'Re-run' : 'Evaluate'}</button>
+      ${d.ai_available ? `<label style="margin:0;font-weight:400"><input type="checkbox" id="ecai" ${d.ai?'checked':''}> let the AI judge the rows the rules cannot</label>` : ''}
+      <span class="help" style="margin:0">Evaluation B and A are run automatically if they have not been.</span></div></div>`;
+  if (!d.done) { $("#panel").innerHTML = h; return; }
+  const sm = d.summary, c = sm.counts;
+  const pills = [["all","all rows"],["complies",`Complies ${c['complies']}`],["not-complies",`Not complies ${c['not-complies']}`],["not applicable",`Not applicable ${c['not applicable']}`],["not provided",`Not provided ${c['not provided']}`],["tbj",`To be judged ${c['to be judged']}`]];
+  h += `<div class="card"><div class="catpills">${pills.map(([k,t]) => `<span class="pill ${EC.filter===k?'sel':''}" onclick="ecFilter('${k}')">${t}</span>`).join("")}</div>
+    ${sm.edited ? `<span class="pill">${sm.edited} set by hand</span>` : ''}${sm.ai ? ` <span class="pill">${sm.ai} judged by AI</span>` : ''}
+    ${(d.findings||[]).length ? `<h3 style="margin:12px 0 4px">Findings in the test reports themselves (${d.findings.length})</h3>${d.findings.map(f => `<div class="finding ${f.kind}">${esc(f.text)}</div>`).join("")}` : `<p class="help" style="margin-top:10px">No contradictions were found inside the test reports.</p>`}
+    <div style="margin-top:8px">${downloads(st, "?eval=c")}</div></div>`;
+  const names = {}; for (const [k,v] of Object.entries(doc.amendments||{})) names[k] = v.short || v.label;
+  const body = doc.rows.filter(r => {
+    const res = d.results[r.uid];
+    if (r.type === "heading" && EC.filter !== "all") return false;
+    if (EC.filter === "all") return true;
+    if (!res || res.evaluated === false) return false;
+    if (EC.filter === "tbj") return res.compliance === null;
+    return res.compliance === EC.filter;
+  }).map(r => {
+    const res = d.results[r.uid];
+    const tags = (r.tags||[]).map(t => names[t]).filter(Boolean);
+    const tag = tags.length ? `<span class="tag t${r.stage}">[${esc(tags.join(" | "))}]</span>` : "";
+    const cls = r.banner ? `st${r.stage} ban` : (r.type==="heading" && !r.origin_std) ? "head" : (r.status!=="original" ? `st${r.stage}` : "");
+    let req;
+    if (r.type==="heading" || r.type==="sentence") req = (r.type==="heading"?"<b>":"")+segHtml(r)+(r.type==="heading"?"</b>":"")+tag;
+    else req = `<details><summary><b>${esc(r.label)}${r.versions.length && r.versions[r.versions.length-1].content.caption ? " — " + esc(r.versions[r.versions.length-1].content.caption) : ""}</b></summary>` +
+        (r.type==="table" ? r.versions.map(v => tableHtml(v.content, !!v.deleted_by, v)).join("") : "<i>figure</i>") + `</details>` + tag;
+    const t = EC.b && EC.b.results[r.uid];
+    const tcell = t ? `<span class="tb g-${(t.group||"").split(" ")[0]}">${esc(t.label)}</span>` : "";
+    const ev = res && res.evidence && res.evidence.length ? `<details><summary style="font-size:12px;color:#666">report lines (${res.evidence.length})</summary>${res.evidence.map(e => `<div class="tbwhy">${esc(e.file)}, ${esc(e.where)}: ${esc(e.text)}</div>`).join("")}</details>` : "";
+    const obs = res ? `<div class="obs">${(res.observations||[]).map(o => `<div>${esc(o)}</div>`).join("")}</div>${ev}` : "";
+    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td>${req}</td><td class="qcol">${tcell}</td><td class="qcol">${obs}</td><td class="qcol">${ecCell(r.uid, res)}</td></tr>`;
+  }).join("");
+  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid"><thead><tr><th style="width:55px">Sr. No.</th><th style="width:90px">Clause No.</th><th>Requirement (sentence / table / figure)</th><th style="width:150px">Type (Eval B)</th><th style="width:330px">Observations</th><th style="width:150px">Compliance</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+// ---------- stage 1
+function renderStage1() {
+  const s1 = state.stage1;
+  $("#panel").innerHTML = `
+  <div class="card"><h2>Stage 1 — Master document → checklist</h2>
+    <p class="help">Upload the master standard (PDF, DOCX or TXT). Each clause becomes sentence-wise rows; tables and figures are repeated under every sentence that refers to them.</p>
+    <label>Master document</label><input type="file" id="mfile" accept=".pdf,.docx,.txt,.md">
+    <div class="row"><div><label>Standard number (optional)</label><input type="text" id="mid" placeholder="auto-detected, e.g. IS 456 : 2000"></div>
+    <div><label>Title (optional)</label><input type="text" id="mtitle"></div></div>
+    <label style="font-weight:400"><input type="checkbox" id="front"> Include foreword / front matter (default: skip everything before the first numbered clause)</label>
+    <button class="primary" id="run1">Create checklist</button><div id="m1"></div></div>
+  <div class="card ${s1?'':'hidden'}" id="res1"><h2>Result</h2>${s1 ? `<p>${s1.rows} rows · ${s1.tables} table(s) · ${s1.figures} figure(s)</p>` + (s1.warnings.length ? `<div class="msg">${s1.warnings.map(esc).join("<br>")}</div>` : "") + downloads(1) + `<div id="doc1" style="margin-top:12px"></div>` : ""}</div>`;
+  if (s1) showDoc(1, $("#doc1"));
+  $("#run1").onclick = async () => {
+    const f = $("#mfile").files[0]; if (!f) { $("#m1").innerHTML = `<div class="msg err">Choose a file first.</div>`; return; }
+    const fd = new FormData(); fd.append("file", f); fd.append("master_id", $("#mid").value); fd.append("title", $("#mtitle").value); fd.append("front_matter", $("#front").checked ? "1":"0");
+    $("#run1").disabled = true; $("#m1").innerHTML = `<div class="msg">Reading document…</div>`;
+    try { await api(`/api/p/${pid}/stage1`, {method:"POST", body:fd}); await refresh(); }
+    catch(e) { $("#m1").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+    $("#run1").disabled = false;
+  };
+}
+
+// ---------- stage 2
+function renderStage2() {
+  const am = state.amendments, s2 = state.stage2;
+  const rowsA = am.map(a => `<tr><td>${esc(a.filename)}${a.error?`<br><span class="pill bad">${esc(a.error)}</span>`:""}</td>
+    <td><input class="sm" type="number" data-id="${a.id}" data-k="number" value="${a.number??""}"></td>
+    <td><input class="sm" type="number" data-id="${a.id}" data-k="month" min="1" max="12" value="${a.month??""}"> / <input class="sm" type="number" data-id="${a.id}" data-k="year" value="${a.year??""}"></td>
+    <td>${a.n_instructions} ${a.n_unparsed?`<span class="pill bad">${a.n_unparsed} not understood</span>`:""} <button class="link" onclick="reviewInstr('${a.id}','',2)">review</button></td>
+    <td><input type="checkbox" data-id="${a.id}" data-k="include" ${a.include?"checked":""}></td>
+    <td><button class="link" onclick="delA('${a.id}')">remove</button></td></tr>`).join("");
+  let refs = "";
+  if (s2) {
+    const R = Object.values(s2.references);
+    refs = `<div class="card"><h2>Referred documents detected</h2>
+      <p class="help">These are the standards cited by the checklist. Stage 3 asks you to upload them and pulls the cited content in under each citing sentence. ${(state.staged||[]).length ? `<button class="link" onclick="go(3)">Go to Stage 3 →</button>` : ""}</p>
+      <table class="grid"><tr><th style="width:160px">Document</th><th style="width:220px">What is needed</th><th>Cited in clause(s) — and the sentence that cites it</th></tr>` + R.map(e => {
+        const locs = e.locators.map(l => `${l.kind} ${l.id}${l.to?" to "+l.to:""}`).join("; ");
+        const need = [e.whole_document ? "<b>whole document</b>" : "", esc(locs), (!e.whole_document && !locs) ? "<i>listed in References clause only (optional)</i>" : ""].filter(Boolean).join("; ");
+        return `<tr><td>${esc(e.std)}${e.years.length?" ("+e.years.join(", ")+")":""}</td><td>${need}</td><td>${citesHtml(e.cited_in)}</td></tr>`;
+      }).join("") + `</table></div>`;
+  }
+  let log = "";
+  if (s2) {
+    const bad = s2.log.filter(e => e.status !== "applied");
+    const chk = s2.log.filter(e => e.status === "applied" && e.check);
+    log = `<div class="card"><h2>Amendment log</h2><p>${s2.log.length - bad.length} instruction(s) applied · <b>${bad.length}</b> need your attention${chk.length ? ` · <b>${chk.length}</b> applied but worth a look (OCR)` : ""}.</p>
+      ${chk.length ? `<details><summary>Applied after allowing for OCR – please compare with the printed sheet (${chk.length})</summary><table class="grid"><tr><th>Amendment</th><th>Where</th><th>What was done</th></tr>${chk.map(e => `<tr><td>${esc(e.amd)}</td><td>${esc(e.header)}</td><td>${esc(e.message)}</td></tr>`).join("")}</table></details>` : ""}
+      ${bad.length ? `<table class="grid"><tr><th>Amendment</th><th>Where</th><th>Problem</th><th>Instruction</th></tr>` + bad.map(e => `<tr><td>${esc(e.amd)}</td><td>${esc(e.header)}</td><td>${esc(e.message)}</td><td>${esc(e.raw)}</td></tr>`).join("") + `</table>` : ""}</div>`;
+  }
+  $("#panel").innerHTML = `
+  <div class="card"><h2>Stage 2 — Amendments to the master document</h2>
+    <p class="help">Upload one or more amendment documents. Check the amendment number and month/year the app detected — they decide the processing order (oldest first).</p>
+    <input type="file" id="afiles" multiple accept=".pdf,.docx,.txt,.md"><button class="primary" id="upA">Upload amendments</button><div id="m2"></div><div id="review2"></div>
+    ${am.length ? `<table class="grid" style="margin-top:12px"><tr><th>File</th><th>No.</th><th>Month / year</th><th>Instructions</th><th>Use</th><th></th></tr>${rowsA}</table>
+    ` : ""}
+    <div class="stagehelp">${am.length ? "" : "Does this standard have no amendments? Then just continue – the checklist is carried over unchanged and the referred documents are listed for Stage 3."}</div>
+    <button class="primary" id="run2">${am.some(a=>a.include) ? "Apply amendments in chronological order" : "Continue without amendments"}</button></div>
+  ${log}${refs}
+  ${s2 ? `<div class="card"><h2>Checklist with amendments</h2><p class="help">Struck-through red = deleted; underlined = new; shaded rows = changed (tag shows the responsible amendment).</p>${downloads(2)}<div id="doc2" style="margin-top:12px"></div></div>` : ""}`;
+  if (s2) showDoc(2, $("#doc2"));
+  $("#upA").onclick = async () => {
+    const fs = $("#afiles").files; if (!fs.length) return;
+    const fd = new FormData(); for (const f of fs) fd.append("files", f);
+    $("#upA").disabled = true; try { await api(`/api/p/${pid}/amendments`, {method:"POST", body:fd}); await refresh(); } catch(e) { $("#m2").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+    $("#upA").disabled = false;
+  };
+  if ($("#run2")) $("#run2").onclick = async () => {
+    const upd = {}; document.querySelectorAll("[data-id]").forEach(el => { const o = upd[el.dataset.id] ||= {id: el.dataset.id}; o[el.dataset.k] = el.type==="checkbox" ? el.checked : el.value; });
+    $("#run2").disabled = true; $("#m2").innerHTML = `<div class="msg">Applying…</div>`;
+    try {
+      await api(`/api/p/${pid}/amendments`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(Object.values(upd))});
+      const r = await api(`/api/p/${pid}/stage2/apply`, {method:"POST"});
+      await refresh(); $("#m2").innerHTML = `<div class="msg ok">${r.order.length ? "Applied in this order: " + esc(r.order.join(" → ")) + ". " + r.applied + " instruction(s) applied, " + r.not_applied + " need attention. " : "Stage 2 completed without amendments. "}${r.references} referred document(s) detected.</div>`;
+    } catch(e) { $("#m2").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+    $("#run2").disabled = false;
+  };
+}
+
+// ---------- stages 3+ (referred documents) and 4+ (their amendments)
+const STATE_PILL = {pending:"warn", uploaded:"ok", skipped:"", optional:""};
+function needHtml(r) {
+  const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+  const locs = r.locators.map(l => l.kind === "note" ? `Note${l.id ? " " + l.id : ""}${l.scope ? " to " + cap(l.scope.kind) + " " + l.scope.id : ""}` : `${cap(l.kind)} ${l.id}${l.to ? " to " + l.to : ""}`).join("; ");
+  return [r.whole_document ? "<b>whole document</b>" : "", esc(locs), (!r.whole_document && !locs) ? "<i>only listed in a References clause (optional)</i>" : ""].filter(Boolean).join("; ");
+}
+async function upRef(slug, std, k, input) {
+  const f = input.files[0]; if (!f) return;
+  const fd = new FormData(); fd.append("file", f); fd.append("std", std); fd.append("stage", k);
+  $("#msg" + k).innerHTML = `<div class="msg">Reading ${esc(f.name)}…</div>`;
+  try { const r = await api(`/api/p/${pid}/referred/${slug}/upload`, {method:"POST", body:fd}); await refresh(); if (r.warnings && r.warnings.length) $("#msg" + k).innerHTML = `<div class="msg">${r.warnings.map(esc).join("<br>")}</div>`; }
+  catch (e) { $("#msg" + k).innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+async function bulkRef(k, input) {
+  const fs = input.files; if (!fs.length) return;
+  const fd = new FormData(); for (const f of fs) fd.append("files", f); fd.append("stage", k);
+  $("#msg" + k).innerHTML = `<div class="msg">Reading ${fs.length} file(s)…</div>`;
+  try {
+    const r = await api(`/api/p/${pid}/referred/bulk`, {method:"POST", body:fd}); await refresh();
+    $("#msg" + k).innerHTML = r.results.map(x => `<div class="msg ${x.error?'err':'ok'}">${esc(x.file)}: ${x.error ? esc(x.error) : "matched to " + esc(x.std) + " (" + x.rows + " rows)"}</div>`).join("");
+  } catch (e) { $("#msg" + k).innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+async function setMode(slug, std, k, mode) {
+  await api(`/api/p/${pid}/referred/${slug}?stage=${k}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({std, mode})}); refresh();
+}
+async function rmRef(slug, k) { await api(`/api/p/${pid}/referred/${slug}?stage=${k}`, {method:"DELETE"}); refresh(); }
+async function buildStage(k) {
+  const b = $("#build" + k); b.disabled = true; $("#msg" + k).innerHTML = `<div class="msg">Building stage ${k}…</div>`;
+  try {
+    if (k % 2 === 0) {   // save edits to amendment numbers / dates first
+      const per = {};
+      document.querySelectorAll("[data-slug][data-id]").forEach(el => { const o = ((per[el.dataset.slug] ||= {})[el.dataset.id] ||= {id: el.dataset.id}); o[el.dataset.k] = el.type === "checkbox" ? el.checked : el.value; });
+      for (const [slug, m] of Object.entries(per)) await api(`/api/p/${pid}/referred/${slug}/amendments?stage=${k}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(Object.values(m))});
+    }
+    const r = await api(`/api/p/${pid}/stage/${k}/build`, {method:"POST"});
+    await refresh();
+    $("#msg" + k).innerHTML = `<div class="msg ok">Stage ${k} built: ${r.rows} rows. ${k % 2 ? "Next: Stage " + (k+1) + " – amendments to these documents (skip it if there are none)." : (r.next_requests ? r.next_requests + " further referred document(s) found – see Stage " + (k+1) + "." : "No further references found – the chain is complete.")}${r.needs_attention ? " " + r.needs_attention + " amendment instruction(s) need attention." : ""}</div>` +
+      r.not_found.map(x => `<div class="msg err">${esc(x.std)} (cited in ${esc(x.clause_no)}): ${esc(x.message || x.status)}</div>`).join("");
+  } catch (e) { $("#msg" + k).innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  b.disabled = false;
+}
+function insertionsHtml(list) {
+  if (!list || !list.length) return "";
+  return `<details><summary>Insertion log (${list.length})</summary><table class="grid"><tr><th>Document</th><th>Under clause</th><th>Inserted</th><th>Rows</th><th>Result</th></tr>` +
+    list.map(i => `<tr><td>${esc(i.std)}</td><td>${esc(i.clause_no)}</td><td>${esc(i.what)}</td><td>${i.rows}</td><td>${esc(i.status)}${i.message ? " – " + esc(i.message) : ""}</td></tr>`).join("") + `</table></details>`;
+}
+// where a standard is cited: clause number + the sentence that cites it (the mention is highlighted); the rest folds away
+function citesHtml(cited, max = 3) {
+  const one = c => {
+    let t = esc(c.text || "");
+    if (c.mention && c.text && c.text.includes(c.mention)) { const m = esc(c.mention); t = t.replace(m, `<mark>${m}</mark>`); }
+    return `<div class="cite"><b>${esc(c.clause_no)}</b>${c.in_reference_list ? '<span class="rl">References list – optional</span>' : ""}${t ? `<span class="ct">${t}</span>` : ""}</div>`;
+  };
+  const list = cited || [];
+  const head = list.slice(0, max).map(one).join("");
+  return head + (list.length > max ? `<details><summary style="font-size:12.5px;color:var(--brand);cursor:pointer">${list.length - max} more citation(s)</summary>${list.slice(max).map(one).join("")}</details>` : "");
+}
+function renderStaged(k) {
+  const e = (state.staged || []).find(x => x.stage === k);
+  if (!e) { tab = 2; return render(); }
+  e.kind === "referred" ? renderReferred(e) : renderRefAmend(e);
+}
+function renderReferred(e) {
+  const k = e.stage;
+  const rows = e.requests.map(r => {
+    const lb = r.lib || {}, up = lb.status === "uploaded", mode = lb.mode || "auto";
+    return `<tr><td>${esc(r.std)}${r.years.length ? " (" + r.years.join(", ") + ")" : ""}</td><td>${needHtml(r)}</td><td style="min-width:380px">${citesHtml(r.cited_in)}</td>
+      <td><span class="pill ${STATE_PILL[r.state]||""}">${r.state}</span>${up ? "<br>" + esc(lb.filename || "") + " <button class='link' onclick=\"rmRef('" + r.slug + "'," + k + ")\">remove</button>" : ""}
+        ${(lb.warnings||[]).map(w => `<div style="font-size:12px;color:#7f6000">${esc(w)}</div>`).join("")}</td>
+      <td><input type="file" accept=".pdf,.docx,.txt,.md" onchange="upRef('${r.slug}', ${esc(JSON.stringify(r.std)).replace(/'/g, "&#39;")}, ${k}, this)"><br>
+        <select class="sm" onchange="setMode('${r.slug}', ${esc(JSON.stringify(r.std)).replace(/'/g, "&#39;")}, ${k}, this.value)">
+          <option value="auto" ${mode==='auto'?'selected':''}>Insert what is cited</option><option value="whole" ${mode==='whole'?'selected':''}>Insert whole document</option><option value="skip" ${mode==='skip'?'selected':''}>Skip this document</option></select></td></tr>`;
+  }).join("");
+  const done = e.requests.filter(r => r.state === "uploaded" || r.state === "skipped" || r.state === "optional").length;
+  $("#panel").innerHTML = `
+  <div class="card"><h2>Stage ${k} — Referred documents${e.level > 1 ? " (level " + e.level + ")" : ""}</h2>
+    <p class="help">${e.level === 1 ? "These standards are cited by the checklist." : "These standards are cited by the content added in Stages " + (k-2) + "–" + (k-1) + "."} Upload each one (PDF, DOCX or TXT). The whole document, or only the cited clauses / tables / figures, is inserted directly under the citing sentence in a separate colour (${COLOR_NAMES[k] || "stage colour"}). Documents only listed in a “References” clause are optional. Skip any you do not want.</p>
+    <div class="row"><div><label>Upload several at once (matched by the standard number found in each file)</label><input type="file" multiple accept=".pdf,.docx,.txt,.md" onchange="bulkRef(${k}, this)"></div></div>
+    <table class="grid" style="margin-top:10px"><tr><th>Document</th><th>What is needed</th><th>Cited in clause(s) — and the sentence that cites it</th><th>Status</th><th>Upload / mode</th></tr>${rows}</table>
+    <div id="msg${k}"></div>
+    <button class="primary" id="build${k}" onclick="buildStage(${k})">${e.built ? "Rebuild" : "Insert"} referred content (${done} of ${e.requests.length} documents handled)</button></div>
+  ${e.built ? `<div class="card"><h2>Checklist with referred documents</h2>${insertionsHtml(e.insertions)}${(e.warnings||[]).length ? `<details><summary>Warnings (${e.warnings.length})</summary>${e.warnings.map(w=>`<div>${esc(w)}</div>`).join("")}</details>` : ""}${downloads(k)}<div id="doc${k}" style="margin-top:12px"></div></div>` : ""}`;
+  if (e.built) showDoc(k, $("#doc" + k));
+}
+function renderRefAmend(e) {
+  const k = e.stage;
+  const docs = e.docs.map(d => `<tr><td><b>${esc(d.std)}</b><br><span style="color:var(--muted)">${esc(d.filename || "")}</span></td>
+    <td><input type="file" multiple accept=".pdf,.docx,.txt,.md" onchange="upAmend('${d.slug}', ${k}, this)"></td>
+    <td>${d.amendments.length ? d.amendments.map(a => `<div class="arow"><span style="min-width:170px">${esc(a.filename)}${a.error ? ` <span class="pill bad">${esc(a.error)}</span>` : ""}${a.warning ? ` <span class="pill warn">${esc(a.warning)}</span>` : ""}</span>
+      No. <input class="sm" type="number" data-slug="${d.slug}" data-id="${a.id}" data-k="number" value="${a.number ?? ""}">
+      Month/year <input class="sm" type="number" data-slug="${d.slug}" data-id="${a.id}" data-k="month" min="1" max="12" value="${a.month ?? ""}"> / <input class="sm" type="number" data-slug="${d.slug}" data-id="${a.id}" data-k="year" value="${a.year ?? ""}">
+      <span>${a.n_instructions} instr. ${a.n_unparsed ? `<span class="pill bad">${a.n_unparsed} not understood</span>` : ""} <button class="link" onclick="reviewInstr('${a.id}','${d.slug}',${k})">review</button></span>
+      <label style="margin:0;font-weight:400"><input type="checkbox" data-slug="${d.slug}" data-id="${a.id}" data-k="include" ${a.include ? "checked" : ""}> use</label>
+      <button class="link" onclick="delRefAmend('${d.slug}','${a.id}',${k})">remove</button></div>`).join("") : "<i>no amendments uploaded</i>"}</td></tr>`).join("");
+  const bad = (e.log || []).filter(x => x.status !== "applied" || x.outside);
+  $("#panel").innerHTML = `
+  <div class="card"><h2>Stage ${k} — Amendments to the referred documents${e.level > 1 ? " (level " + e.level + ")" : ""}</h2>
+    <p class="help">Upload amendments to the documents inserted in Stage ${k-1}, if there are any. They are applied (oldest first) only to the content that Stage ${k-1} pulled in, in ${COLOR_NAMES[k] || "the stage colour"}; changes to parts that were not cited are listed but not shown. If none of these documents has amendments, just continue.</p>
+    <table class="grid"><tr><th>Document</th><th>Upload amendments</th><th>Uploaded</th></tr>${docs}</table>
+    <div id="msg${k}"></div><div id="review${k}"></div>
+    <button class="primary" id="build${k}" onclick="buildStage(${k})">${e.docs.some(d => d.amendments.some(a => a.include)) ? "Apply amendments" : "Continue without amendments"}</button></div>
+  ${e.built ? `<div class="card"><h2>Amendment log</h2><p>${(e.log || []).length - bad.length} instruction(s) applied and shown · <b>${bad.length}</b> need attention or fall outside the cited content.</p>
+    ${bad.length ? `<table class="grid"><tr><th>Document / amendment</th><th>Where</th><th>Problem</th><th>Instruction</th></tr>` + bad.map(x => `<tr><td>${esc(x.std || "")}<br>${esc(x.amd_label || x.amd)}</td><td>${esc(x.header)}</td><td>${esc(x.message)}</td><td>${esc(x.raw)}</td></tr>`).join("") + `</table>` : ""}</div>
+    <div class="card"><h2>Checklist after amendments to referred documents</h2>${downloads(k)}<div id="doc${k}" style="margin-top:12px"></div></div>` : ""}`;
+  if (e.built) showDoc(k, $("#doc" + k));
+}
+async function upAmend(slug, k, input) {
+  const fs = input.files; if (!fs.length) return;
+  const fd = new FormData(); for (const f of fs) fd.append("files", f); fd.append("stage", k);
+  $("#msg" + k).innerHTML = `<div class="msg">Reading…</div>`;
+  try { await api(`/api/p/${pid}/referred/${slug}/amendments`, {method:"POST", body:fd}); await refresh(); } catch (e) { $("#msg" + k).innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+async function delRefAmend(slug, aid, k) { await api(`/api/p/${pid}/referred/${slug}/amendments/${aid}?stage=${k}`, {method:"DELETE"}); refresh(); }
+async function delA(id) { await api(`/api/p/${pid}/amendments/${id}`, {method:"DELETE"}); refresh(); }
+
+// ---------- review / correct the wording of amendment instructions (OCR can damage them)
+async function reviewInstr(aid, slug, k) {
+  const box = $("#review" + k); if (!box) return;
+  const q = slug ? `?slug=${encodeURIComponent(slug)}&stage=${k}` : "";
+  const r = await api(`/api/p/${pid}/amendments/${aid}/instructions${q}`);
+  const bad = r.instructions.filter(i => i.action === "unparsed");
+  const row = i => `<div class="card" style="margin:6px 0;padding:8px">
+    <div><b>#${i.idx}</b> ${i.action === "unparsed" ? `<span class="pill bad">not understood</span>` : `<span class="pill ok">${esc(i.action)}</span>`}
+      ${i.parser === "manual" ? `<span class="pill warn">corrected by you</span>` : ""} ${i.note ? `<span style="color:var(--muted)">${esc(i.note)}</span>` : ""}</div>
+    <textarea id="ins_${aid}_${i.idx}" rows="${i.action === "unparsed" ? 4 : 2}" style="width:100%">${esc(i.raw)}</textarea>
+    <button class="link" onclick="saveInstr('${aid}','${slug}',${k},${i.idx})">read this wording again</button></div>`;
+  box.innerHTML = `<div class="card"><h2>Instructions read from the amendment</h2>
+    <p class="help">${bad.length ? `<b>${bad.length}</b> instruction(s) could not be understood, usually because the scan damaged the wording. Compare with the printed sheet, retype the line as <i>(Page 30, Table 11, col 3) Substitute 'x' for 'y'.</i> and press <i>read this wording again</i>. Understood instructions are listed below; they can be corrected the same way.` : "All instructions were understood. You can still correct the wording of any of them."}</p>
+    ${bad.map(row).join("")}<details><summary>All other instructions (${r.instructions.length - bad.length})</summary>${r.instructions.filter(i => i.action !== "unparsed").map(row).join("")}</details>
+    <button class="link" onclick="$('#review${k}').innerHTML=''">close</button></div>`;
+}
+async function saveInstr(aid, slug, k, idx) {
+  const text = $(`#ins_${aid}_${idx}`).value;
+  const q = slug ? `?slug=${encodeURIComponent(slug)}&stage=${k}` : "";
+  try {
+    const r = await api(`/api/p/${pid}/amendments/${aid}/instructions${q}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({idx, text})});
+    await refresh(); await reviewInstr(aid, slug, k);
+  } catch (e) { alert(e.message); }
+}
+loadProjects();
+</script>
+</body>
+</html>

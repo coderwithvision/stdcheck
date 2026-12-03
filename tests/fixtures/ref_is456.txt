@@ -1,0 +1,19 @@
+IS 456 : 2000
+PLAIN AND REINFORCED CONCRETE - CODE OF PRACTICE
+
+1 SCOPE
+1.1 This standard deals with the general structural use of plain and reinforced concrete.
+
+8 TESTING
+8.1 General
+8.1.1 Tests shall be carried out by a recognised laboratory.
+8.2 Breaking load
+8.2.1 The breaking load shall be the maximum load reached during the test. The values shall be as given in Table 3.
+Table 3 Breaking load factors
+| Class | Factor |
+| A | 1.0 |
+| B | 1.2 |
+8.2.2 The test speed shall be not more than 10 mm/min.
+NOTE 1 - A lower speed may be used for small specimens.
+8.3 Reporting
+8.3.1 Results shall be reported in a test report.

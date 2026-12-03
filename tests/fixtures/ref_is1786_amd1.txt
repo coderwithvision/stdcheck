@@ -1,0 +1,7 @@
+AMENDMENT NO. 1 JUNE 2010
+TO
+IS 1786 : 2008 HIGH STRENGTH DEFORMED STEEL BARS AND WIRES FOR CONCRETE REINFORCEMENT - SPECIFICATION
+
+(Page 2, clause 2.2) - Substitute '550 MPa' for '500 MPa'.
+
+(Page 2, clause 2.2) - Add the following new sentence at the end of clause 2.2: 'Weldable grades shall also conform to IS 3757 : 1985.'
