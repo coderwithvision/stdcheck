@@ -1197,7 +1197,18 @@ def _render(page, bbox, path, dpi=140):
         return False
 
 
-def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False):
+LEAN_PAGES = 150
+
+
+def _release(page):
+    for fn in ("flush_cache", "close"):
+        try:
+            getattr(page, fn)()
+        except Exception:
+            pass
+
+
+def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False, max_pages=None):
     """Return (elements_per_page, warnings).  Elements: Seg | dict(kind=table|figure, ...)."""
     import pdfplumber
 
@@ -1207,8 +1218,14 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False):
     warnings = []
     pages_raw = []
     with pdfplumber.open(path) as pdf:
-        n = len(pdf.pages)
-        problems = {i: _ocr.page_problem(pg) for i, pg in enumerate(pdf.pages)}
+        all_pages = pdf.pages[:max_pages] if max_pages else pdf.pages     # max_pages: only the first pages (to read the standard's number)
+        n = len(all_pages)
+        lean = n > LEAN_PAGES                # long documents: trade time for memory (a 420-page standard held ~2.5 GB)
+        problems = {}
+        for i, pg in enumerate(all_pages):
+            problems[i] = _ocr.page_problem(pg)
+            if lean:
+                _release(pg)                 # read one page, let go of its characters: they are parsed again when the page is worked on
         bad = [i for i, v in problems.items() if v]
         reader = None
         if bad and _ocr.available():
@@ -1231,7 +1248,7 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False):
             if ns:
                 warnings.append(f"{len(ns)} page(s) are scans with a hidden OCR text layer; the text may contain recognition errors "
                                 "(install Tesseract OCR so the app can re-read them properly).")
-        for pno, page in enumerate(pdf.pages):
+        for pno, page in enumerate(all_pages):
             if reader is not None and pno in bad:
                 ow = reader.get(pno, page)
                 chars = _ocr.words_to_chars(ow)
@@ -1260,6 +1277,8 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False):
             lines = [ws for ws in lines if not WATERMARK_RE.search(" ".join(w.text for w in ws))]
             strip = _find_strip(lines, page.width, loose=bool(reader is not None and pno in bad))
             pages_raw.append({"page": page, "lines": lines, "strip": strip, "H": page.height, "W": page.width})
+            if lean:
+                _release(page)
 
         found = [p["strip"] for p in pages_raw if p["strip"]]
         modal = None
@@ -1540,6 +1559,8 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False):
                                  "equation": True})
             segs = [s for s in segs if id(s) not in consumed]
             out_pages.append(_order_page(p, segs, specials, pno))
+            _release(page)                       # a 400-page standard would otherwise hold every page's characters in memory at once
+            p["page"] = None
     _name_untitled_figures(out_pages, mentioned)
     return out_pages, warnings, body_size
 

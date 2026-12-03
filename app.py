@@ -469,6 +469,9 @@ def _stage_arg(default=3):
         return default
 
 
+PROBE_PAGES = 8
+
+
 def _ingest_referred(pid, lib, std, f, stage):
     """Parse an uploaded referred standard into its own sub-document."""
     e = _lib_entry(lib, std)
@@ -526,7 +529,7 @@ def referred_bulk(pid):
         tmp = store.sub_path(pid, "uploads", "_probe_" + fn)
         f.save(tmp)
         try:
-            blocks, _ = extract_blocks(tmp, None)
+            blocks, _ = extract_blocks(tmp, None, max_pages=PROBE_PAGES)   # the first pages are enough to read the number
             detected = referred.detect_std(detect_master_id(blocks))
         except Exception as e:
             results.append({"file": fn, "error": str(e)})

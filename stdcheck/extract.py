@@ -15,7 +15,7 @@ from .patterns import UNITS, REFLIST_RE, join_paragraphs, match_annex, match_cla
 from .text_utils import look_alike_numbers
 
 
-def extract_blocks(path, assets_root=None, prefix="doc", loose_images=False):
+def extract_blocks(path, assets_root=None, prefix="doc", loose_images=False, max_pages=None):
     """Images are saved under <assets_root>/<prefix>/ and referenced as "<prefix>/<file>"."""
     ext = os.path.splitext(path)[1].lower()
     assets_dir = None
@@ -28,7 +28,7 @@ def extract_blocks(path, assets_root=None, prefix="doc", loose_images=False):
     if ext == ".docx":
         return _from_docx(path, assets_dir, prefix)
     if ext == ".pdf":
-        return _from_pdf(path, assets_dir, prefix, loose_images)
+        return _from_pdf(path, assets_dir, prefix, loose_images, max_pages)
     raise ValueError(f"Unsupported file type '{ext}'. Use PDF, DOCX or TXT.")
 
 
@@ -302,10 +302,10 @@ def _drop_committee(pages):
     return gone
 
 
-def _from_pdf(path, assets_dir, prefix="doc", loose_images=False):
+def _from_pdf(path, assets_dir, prefix="doc", loose_images=False, max_pages=None):
     from .pdflayout import Seg, _phrases, analyse_pdf
 
-    pages, warnings, body = analyse_pdf(path, assets_dir, prefix, loose_images)
+    pages, warnings, body = analyse_pdf(path, assets_dir, prefix, loose_images, max_pages)
     skipped = _contents_pages(pages)
     if skipped:
         pages = [[] if i in skipped else els for i, els in enumerate(pages)]
