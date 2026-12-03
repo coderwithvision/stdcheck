@@ -617,19 +617,25 @@ function needHtml(r) {
   const locs = r.locators.map(l => l.kind === "note" ? `Note${l.id ? " " + l.id : ""}${l.scope ? " to " + cap(l.scope.kind) + " " + l.scope.id : ""}` : `${cap(l.kind)} ${l.id}${l.to ? " to " + l.to : ""}`).join("; ");
   return [r.whole_document ? "<b>whole document</b>" : "", esc(locs), (!r.whole_document && !locs) ? "<i>only listed in a References clause (optional)</i>" : ""].filter(Boolean).join("; ");
 }
+// shows "Reading … 42 s" while a long request runs, so a big standard does not look stuck
+async function timed(el, text, fn) {
+  const t0 = Date.now();
+  const tick = () => { const sec = Math.round((Date.now() - t0) / 1000);
+    el.innerHTML = `<div class="msg">${text} <b>${sec} s</b>${sec > 20 ? " &mdash; a long standard (hundreds of pages) can take a few minutes; please keep this page open." : ""}</div>`; };
+  tick(); const iv = setInterval(tick, 1000);
+  try { return await fn(); } finally { clearInterval(iv); }
+}
 async function upRef(slug, std, k, input) {
   const f = input.files[0]; if (!f) return;
   const fd = new FormData(); fd.append("file", f); fd.append("std", std); fd.append("stage", k);
-  $("#msg" + k).innerHTML = `<div class="msg">Reading ${esc(f.name)}…</div>`;
-  try { const r = await api(`/api/p/${pid}/referred/${slug}/upload`, {method:"POST", body:fd}); await refresh(); if (r.warnings && r.warnings.length) $("#msg" + k).innerHTML = `<div class="msg">${r.warnings.map(esc).join("<br>")}</div>`; }
+  try { const r = await timed($("#msg" + k), `Reading ${esc(f.name)}…`, () => api(`/api/p/${pid}/referred/${slug}/upload`, {method:"POST", body:fd})); await refresh(); if (r.warnings && r.warnings.length) $("#msg" + k).innerHTML = `<div class="msg">${r.warnings.map(esc).join("<br>")}</div>`; }
   catch (e) { $("#msg" + k).innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }
 async function bulkRef(k, input) {
   const fs = input.files; if (!fs.length) return;
   const fd = new FormData(); for (const f of fs) fd.append("files", f); fd.append("stage", k);
-  $("#msg" + k).innerHTML = `<div class="msg">Reading ${fs.length} file(s)…</div>`;
   try {
-    const r = await api(`/api/p/${pid}/referred/bulk`, {method:"POST", body:fd}); await refresh();
+    const r = await timed($("#msg" + k), `Reading ${fs.length} file(s)…`, () => api(`/api/p/${pid}/referred/bulk`, {method:"POST", body:fd})); await refresh();
     $("#msg" + k).innerHTML = r.results.map(x => `<div class="msg ${x.error?'err':'ok'}">${esc(x.file)}: ${x.error ? esc(x.error) : "matched to " + esc(x.std) + " (" + x.rows + " rows)"}</div>`).join("");
   } catch (e) { $("#msg" + k).innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }
