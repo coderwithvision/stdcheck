@@ -43,7 +43,20 @@ async function run() {
       py = await loadPyodide();
     }); stage = 1;
     await step("2. Installing numpy, Pillow, lxml, cryptography, openpyxl", async () => {
-      await py.loadPackage(["numpy", "pillow", "lxml", "cryptography", "openpyxl", "micropip", "requests", "packaging"]);
+      await py.loadPackage("micropip");
+      const wanted = ["numpy", "pillow", "lxml", "cryptography", "openpyxl", "requests", "packaging", "et_xmlfile", "typing-extensions"];
+      const later = [];
+      for (const n of wanted) {
+        try { await py.loadPackage(n); } catch (e) { later.push(n); }
+      }
+      if (later.length) {
+        log("   not bundled, installing the pure-Python way: " + later.join(", "));
+        py.globals.set("later", later);
+        await py.runPythonAsync(`
+import micropip
+await micropip.install(list(later), keep_going=True)
+`);
+      }
     });
     await step("3. Installing pdfplumber, python-docx, Flask and the rest (pure Python)", async () => {
       await py.runPythonAsync(`
