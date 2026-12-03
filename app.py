@@ -10,6 +10,7 @@ from stdcheck import EXTRACT_REV, __version__
 from flask import Flask, abort, g, jsonify, make_response, render_template, request, send_file
 from werkzeug.utils import secure_filename
 
+from stdcheck import browser_shim
 from stdcheck import auth, classify, cloud, exporters, model, objectify, referred, references, report_eval, store
 from stdcheck.config import stage_color
 from stdcheck.ai import get_provider
@@ -18,6 +19,7 @@ from stdcheck.engine import apply_amendments, sort_amendments
 from stdcheck.extract import extract_blocks
 from stdcheck.parser import build_stage1, detect_master_id
 
+browser_shim.install_if_browser()      # inside a browser/phone app the page pictures come from pdf.js
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
 MONTH_NAMES = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]

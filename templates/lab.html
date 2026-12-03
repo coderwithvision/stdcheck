@@ -26,6 +26,30 @@ let py = null;
 const V = "0.26.4";
 function loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("could not load " + src)); document.head.appendChild(s); }); }
 
+
+const PDFJS = "4.10.38";
+async function sha1hex(bytes) { const d = await crypto.subtle.digest("SHA-1", bytes); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join(""); }
+// Draw every page once (pdf.js) so the engine can cut figures and read scans from the pictures.  150 dpi, as /tmp/pages/<sha1>/<index>.png
+async function prerender(bytes, sha) {
+  const pdfjs = await import(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS}/build/pdf.min.mjs`);
+  pdfjs.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS}/build/pdf.worker.min.mjs`;
+  const doc = await pdfjs.getDocument({data: bytes.slice(), isEvalSupported: false}).promise;
+  py.FS.mkdirTree(`/tmp/pages/${sha}`);
+  const canvas = document.createElement("canvas");
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i), vp = page.getViewport({scale: 150 / 72});
+    canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+    const ctx = canvas.getContext("2d", {willReadFrequently: false});
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({canvasContext: ctx, viewport: vp}).promise;
+    const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
+    py.FS.writeFile(`/tmp/pages/${sha}/${i - 1}.png`, new Uint8Array(await blob.arrayBuffer()));
+    page.cleanup();
+  }
+  const n = doc.numPages; await doc.destroy(); canvas.width = canvas.height = 1;
+  return n;
+}
+
 async function step(name, fn) {
   const t = performance.now();
   log("… " + name);
@@ -102,12 +126,18 @@ f"version {c.get('/api/version').get_json().get('version')}; created project {pi
     }); stage = 4;
     const f = $("#pdf").files[0];
     if (f) {
-      await step("6. Reading " + f.name + " (" + (f.size / 1024).toFixed(0) + " KB) as Stage 1", async () => {
-        py.FS.writeFile("/tmp/in.pdf", new Uint8Array(await f.arrayBuffer()));
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      py.FS.writeFile("/tmp/in.pdf", bytes);
+      const sha = await sha1hex(bytes);
+      await step("6. Drawing the pages of " + f.name + " (" + (f.size / 1024).toFixed(0) + " KB) with pdf.js", async () => {
+        const n = await prerender(bytes, sha); log("   " + n + " page pictures");
+      }); stage = 5;
+      await step("7. Reading it as Stage 1", async () => {
         const out = await py.runPythonAsync(`
-import time
+import time, os
 t = time.time()
 import app as appmod
+from stdcheck import store
 c = appmod.app.test_client()
 pid = LAB_PID
 r = c.post(f"/api/p/{pid}/stage1", data={"file": (open("/tmp/in.pdf", "rb"), "in.pdf")}, content_type="multipart/form-data")
@@ -116,12 +146,13 @@ st = c.get(f"/api/p/{pid}/state").get_json()
 s1 = st.get("stage1") or {}
 rows = s1.get("rows", 0)
 rows = rows if isinstance(rows, int) else len(rows)
-f"HTTP {r.status_code}; {j.get('error') or 'no error'}; rows {rows}; {round(time.time()-t, 1)} s in Python"
+assets = os.listdir(os.path.join(store.project_dir(pid), "assets")) if os.path.isdir(os.path.join(store.project_dir(pid), "assets")) else []
+f"HTTP {r.status_code}; {j.get('error') or 'no error'}; rows {rows}; figure/table pictures {len(assets)}; {round(time.time()-t, 1)} s in Python; warnings: {(j.get('warnings') or s1.get('warnings') or [])[:3]}"
 `);
         log("   " + out);
-      }); stage = 5;
+      }); stage = 6;
     }
-    $("#verdict").innerHTML = '<span class="ok">Reached step ' + stage + (f ? " (PDF read)" : " (no PDF chosen)") + '</span>';
+    $("#verdict").innerHTML = '<span class="ok">Reached step ' + stage + (f ? (stage >= 6 ? " (PDF read with page pictures)" : " (PDF)") : " (no PDF chosen)") + '</span>';
   } catch (e) {
     $("#verdict").innerHTML = '<span class="bad">Stopped after step ' + stage + '</span>';
   }
