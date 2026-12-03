@@ -110,6 +110,20 @@
   }
   new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches && n.matches('img[src^="/api/"]')) fixImages({querySelectorAll: () => [n]}); else fixImages(n); } })
     .observe(document.documentElement, {childList: true, subtree: true});
+  // In the Android/iOS app the web view cannot download a blob: write it to the app's cache and open the share sheet instead.
+  async function saveFile(blob, name) {
+    const C = window.Capacitor;
+    if (C && C.isNativePlatform && C.isNativePlatform()) {
+      const b64 = await new Promise((ok, bad) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = bad; fr.readAsDataURL(blob); });
+      const FS = C.registerPlugin("Filesystem"), SH = C.registerPlugin("Share");
+      const w = await FS.writeFile({path: name, data: b64, directory: "CACHE"});
+      await SH.share({title: name, url: w.uri, dialogTitle: "Save or send " + name});
+      return;
+    }
+    const u = URL.createObjectURL(blob);
+    const d = document.createElement("a"); d.href = u; d.download = name; document.body.appendChild(d); d.click(); d.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+  }
   document.addEventListener("click", async ev => {
     const a = ev.target.closest && ev.target.closest('a[href^="/api/"]');
     if (!a) return;
@@ -120,9 +134,7 @@
       if (!r.ok) { alert("The file could not be made: " + (await r.text())); return; }
       const cd = r.headers.get("content-disposition") || "", m = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(cd);
       const name = m ? decodeURIComponent(m[1]) : a.getAttribute("href").split("/").pop().split("?")[0];
-      const u = URL.createObjectURL(await r.blob());
-      const d = document.createElement("a"); d.href = u; d.download = name; document.body.appendChild(d); d.click(); d.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 60000);
+      await saveFile(await r.blob(), name);
     } finally { busy--; showToast(""); }
   }, true);
   window.addEventListener("pagehide", () => call({type: "flush"}));

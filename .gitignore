@@ -9,3 +9,7 @@ google-services.json
 service-account*.json
 # standards are copyrighted: never commit them
 tests/samples/*.pdf
+/node_modules/
+/android/
+/ios/
+/mobile/www/

@@ -1,0 +1,6 @@
+{
+  "appId": "com.stdcheck.app",
+  "appName": "StdCheck",
+  "webDir": "mobile/www",
+  "android": { "allowMixedContent": false }
+}
