@@ -7,10 +7,10 @@ import re
 import secrets
 
 from stdcheck import EXTRACT_REV, __version__
-from flask import Flask, abort, jsonify, render_template, request, send_file
+from flask import Flask, abort, g, jsonify, make_response, render_template, request, send_file
 from werkzeug.utils import secure_filename
 
-from stdcheck import classify, exporters, model, objectify, referred, references, report_eval, store
+from stdcheck import auth, classify, cloud, exporters, model, objectify, referred, references, report_eval, store
 from stdcheck.config import stage_color
 from stdcheck.ai import get_provider
 from stdcheck.amendment_parser import parse_amendment, reparse_instruction
@@ -21,6 +21,99 @@ from stdcheck.parser import build_stage1, detect_master_id
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
 MONTH_NAMES = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+
+# ---- sign-in (online version; off when FIREBASE_PROJECT_ID is not set) -----------------------------------------------
+_OPEN = ("/api/version", "/api/config", "/api/session")
+
+
+@app.before_request
+def _require_sign_in():
+    g.user = None
+    if not auth.enabled():
+        g.user = {"uid": "local", "email": ""}
+        store.set_user("local")
+        return None
+    g.user = auth.read_cookie(request.cookies.get(auth.COOKIE))
+    if g.user:
+        store.set_user(g.user["uid"])
+        return None
+    if request.path == "/" or request.path.startswith("/static/") or request.path in _OPEN:
+        return None
+    return jsonify(error="Please sign in.", auth=True), 401
+
+
+# ---- cloud copy (Firestore) --------------------------------------------------------------------------------------------
+def _cloud_hooks():
+    c = cloud.get()
+    if c:
+        store.hooks["restore"] = lambda uid, pid, d: c.restore(uid, pid, d)
+        store.hooks["list"] = lambda uid: c.list_projects(uid)
+    else:
+        store.hooks.clear()
+
+
+_cloud_hooks()
+_PROJECT_URL = re.compile(r"^/api/p/([a-f0-9]{8})(/|$)")
+
+
+@app.after_request
+def _copy_to_cloud(resp):
+    """After any request that may have changed a project, schedule a background copy of it to Firestore."""
+    sy = cloud.syncer()
+    if not sy or not getattr(g, "user", None) or resp.status_code >= 400:
+        return resp
+    pid = None
+    m = _PROJECT_URL.match(request.path)
+    if m and (request.method != "GET" or request.path.endswith("/state")):
+        pid = m.group(1)
+    elif request.path == "/api/projects" and request.method == "POST":
+        pid = (resp.get_json(silent=True) or {}).get("id")
+    if pid:
+        try:
+            sy.schedule(g.user["uid"], pid, store.project_dir(pid))
+        except KeyError:
+            pass
+    return resp
+
+
+@app.route("/api/cloud")
+def api_cloud():
+    st = cloud.status()
+    if st["enabled"] and request.args.get("test"):
+        try:
+            cloud.get().check(g.user["uid"])
+            st["test"] = "ok"
+        except Exception as e:
+            st["test"] = f"failed: {e}"
+    return jsonify(st)
+
+
+@app.route("/api/config")
+def api_config():
+    if not auth.enabled():
+        return jsonify(auth=False)
+    return jsonify(auth=True, firebase=auth.web_config())
+
+
+@app.route("/api/session", methods=["GET", "POST", "DELETE"])
+def api_session():
+    secure = request.is_secure or request.headers.get("X-Forwarded-Proto", "") == "https"
+    if request.method == "GET":
+        return jsonify(user=g.user if auth.enabled() else None)
+    if request.method == "DELETE":
+        resp = make_response(jsonify(ok=True))
+        resp.delete_cookie(auth.COOKIE, samesite="Lax", secure=secure)
+        return resp
+    if not auth.enabled():
+        return jsonify(error="Sign-in is not switched on for this server."), 400
+    try:
+        user = auth.verify_id_token((request.get_json(silent=True) or {}).get("token", ""))
+    except auth.AuthError as e:
+        return jsonify(error=str(e)), 401
+    resp = make_response(jsonify(ok=True, user=user))
+    resp.set_cookie(auth.COOKIE, auth.make_cookie(user), max_age=auth.session_seconds(), httponly=True, samesite="Lax", secure=secure)
+    return resp
 
 
 def _pid(pid):

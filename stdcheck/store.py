@@ -1,4 +1,5 @@
 """Tiny file-based project store.  data/projects/<id>/{project.json, stage1.json, stage2.json, amendments.json, uploads/, assets/, outputs/}"""
+import contextvars
 import json
 import os
 import re
@@ -8,8 +9,26 @@ import uuid
 DATA_DIR = os.environ.get("STDCHECK_DATA", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data"))
 
 
+# Who is asking.  "local" = the single user of a copy on your own computer (folder data/projects, as before);
+# a signed-in user of the online version gets a folder of their own.
+_uid = contextvars.ContextVar("stdcheck_uid", default="local")
+# Set by stdcheck.cloud when the Firestore copy is on: {"restore": f(uid, pid, dir) -> bool, "list": f(uid) -> [meta]}
+hooks = {}
+
+
+def set_user(uid):
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{1,128}", uid or ""):
+        raise ValueError("bad user id")
+    _uid.set(uid)
+
+
+def current_user():
+    return _uid.get()
+
+
 def _root():
-    p = os.path.join(DATA_DIR, "projects")
+    uid = _uid.get()
+    p = os.path.join(DATA_DIR, "projects") if uid == "local" else os.path.join(DATA_DIR, "users", uid, "projects")
     os.makedirs(p, exist_ok=True)
     return p
 
@@ -19,7 +38,9 @@ def project_dir(pid):
         raise KeyError("bad project id")
     d = os.path.join(_root(), pid)
     if not os.path.isdir(d):
-        raise KeyError("unknown project")
+        restore = hooks.get("restore")
+        if not (restore and restore(_uid.get(), pid, d) and os.path.isdir(d)):
+            raise KeyError("unknown project")
     return d
 
 
@@ -40,6 +61,14 @@ def list_projects():
             out.append(load_json(pid, "project.json"))
         except Exception:
             pass
+    lister = hooks.get("list")
+    if lister:                                   # projects that exist only in the cloud copy (new container)
+        have = {p["id"] for p in out}
+        try:
+            out += [p for p in lister(_uid.get()) if p["id"] not in have]
+        except Exception:
+            pass
+        out.sort(key=lambda p: (p.get("created", ""), p["id"]))
     return out
 
 

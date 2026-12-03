@@ -3,6 +3,9 @@ openpyxl>=3.1
 python-docx>=1.1
 pdfplumber>=0.11
 requests>=2.31
+PyJWT>=2.8
+cryptography>=42
+itsdangerous>=2.1
 pypdfium2        # used by pdfplumber to crop figure images
 numpy            # scanned pages: finds table rules and drawings in the page picture (optional, but needed for scans)
 pytest           # tests only

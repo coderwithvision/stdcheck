@@ -1,5 +1,7 @@
 """Displayed formulas are shown as pictures (figure rows), never read back as text."""
 import os
+
+import pytest
 from stdcheck.extract import extract_blocks
 from stdcheck.pdflayout import _is_equation_line, _is_fragment
 
@@ -16,6 +18,8 @@ def test_formula_lines_vs_sentences():
     assert _is_fragment("l₀") and not _is_fragment("effective width of the flange")
 
 
+@pytest.mark.skipif(not os.path.exists(os.path.join(HERE, "samples", "IS_15658_2021.pdf")),
+                    reason="real standard PDFs are copyrighted and are not kept in the repository")
 def test_is15658_formulas_become_figures(tmp_path):
     blocks, _ = extract_blocks(os.path.join(HERE, "samples", "IS_15658_2021.pdf"), str(tmp_path), prefix="t")
     eq = [b for b in blocks if b.get("kind") == "figure" and str(b.get("label", "")).startswith("Equation")]
