@@ -89,6 +89,35 @@ def api_cloud():
     return jsonify(st)
 
 
+# ---- lab: can the engine run inside the browser / phone (no server)?  ----------------------------------------------------
+_lab_zip = {}
+
+
+@app.route("/lab")
+def lab_page():
+    return render_template("lab.html")
+
+
+@app.route("/lab/engine.zip")
+def lab_engine():
+    """The app's own Python files, for the in-browser test (templates and static included)."""
+    import io
+    import zipfile
+    if "z" not in _lab_zip:
+        here = os.path.dirname(os.path.abspath(__file__))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(os.path.join(here, "app.py"), "app.py")
+            for sub in ("stdcheck", "templates", "static"):
+                for dp, dns, fns in os.walk(os.path.join(here, sub)):
+                    dns[:] = [d for d in dns if d != "__pycache__"]
+                    for fn in fns:
+                        full = os.path.join(dp, fn)
+                        z.write(full, os.path.relpath(full, here))
+        _lab_zip["z"] = buf.getvalue()
+    return send_file(io.BytesIO(_lab_zip["z"]), mimetype="application/zip", download_name="engine.zip")
+
+
 @app.errorhandler(Exception)
 def _json_errors(e):
     """Any failure inside /api answers with a readable message instead of an empty error page."""

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StdCheck lab: engine on this device</title>
+<style>
+ body{font:15px/1.5 system-ui,sans-serif;margin:0;background:#f6f7f9;color:#1f2937}
+ main{max-width:760px;margin:0 auto;padding:16px}
+ h1{font-size:20px;margin:6px 0} .card{background:#fff;border:1px solid #d9dde3;border-radius:10px;padding:14px 16px;margin:12px 0}
+ button{font:inherit;padding:10px 16px;border-radius:8px;border:0;background:#2f5597;color:#fff} button:disabled{opacity:.5}
+ pre{background:#0f172a;color:#e2e8f0;padding:12px;border-radius:8px;overflow:auto;font-size:12.5px;white-space:pre-wrap;word-break:break-word;max-height:60vh}
+ .ok{color:#2e7d32}.bad{color:#b42318} input[type=file]{max-width:100%}
+</style></head><body><main>
+<h1>Engine on this device: feasibility test</h1>
+<div class="card">
+ <p>This page loads Python <b>inside your browser</b> (WebAssembly) and checks whether the StdCheck engine can run on this device without any server.
+ Nothing you choose is uploaded: the PDF is read by your device. The first run downloads about 30-60 MB of runtime.</p>
+ <p><b>1.</b> Optional: choose a text PDF of a standard (a small one first).<br><input type="file" id="pdf" accept=".pdf"></p>
+ <p><b>2.</b> <button id="go">Run the test</button></p>
+</div>
+<div class="card"><b>Result</b> <span id="verdict"></span><pre id="log">Waiting.</pre></div>
+<div class="card"><button id="copy" disabled>Copy the result text</button> <small>Send it to Claude.</small></div>
+<script>
+const $ = s => document.querySelector(s), LOG = [];
+function log(m, cls) { LOG.push(m); $("#log").textContent = LOG.join("\n"); $("#log").scrollTop = 1e9; }
+function mb() { try { return (performance.memory ? (performance.memory.usedJSHeapSize/1048576).toFixed(0) + " MB JS heap; " : "") + (py ? "Python memory " + (py._module.HEAPU8.length/1048576).toFixed(0) + " MB" : ""); } catch (e) { return ""; } }
+let py = null;
+const V = "0.26.4";
+function loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("could not load " + src)); document.head.appendChild(s); }); }
+
+async function step(name, fn) {
+  const t = performance.now();
+  log("… " + name);
+  try { const r = await fn(); log("   ok (" + ((performance.now() - t) / 1000).toFixed(1) + " s) " + mb()); return r; }
+  catch (e) { log("   FAILED: " + (e && e.message || e)); throw e; }
+}
+
+async function run() {
+  $("#go").disabled = true; LOG.length = 0; $("#verdict").textContent = "";
+  log("Device: " + navigator.userAgent); log("Reported memory: " + (navigator.deviceMemory || "?") + " GB, cores " + (navigator.hardwareConcurrency || "?"));
+  let stage = 0;
+  try {
+    await step("1. Loading Python (Pyodide " + V + ")", async () => {
+      await loadScript(`https://cdn.jsdelivr.net/pyodide/v${V}/full/pyodide.js`);
+      py = await loadPyodide();
+    }); stage = 1;
+    await step("2. Installing numpy, Pillow, lxml, cryptography, openpyxl", async () => {
+      await py.loadPackage(["numpy", "pillow", "lxml", "cryptography", "openpyxl", "micropip", "requests", "packaging"]);
+    });
+    await step("3. Installing pdfplumber, python-docx, Flask and the rest (pure Python)", async () => {
+      await py.runPythonAsync(`
+import micropip
+await micropip.install(["pdfminer.six", "python-docx", "flask", "pyjwt", "itsdangerous", "charset-normalizer"], keep_going=True)
+try:
+    await micropip.install("pypdfium2")
+    print("pypdfium2: installed")
+except Exception as e:
+    import sys, types
+    print("pypdfium2: NOT available in the browser (", str(e)[:120], ") -> using a stand-in; page pictures of figures will be limited")
+    m = types.ModuleType("pypdfium2"); m.__version__ = "0"; sys.modules["pypdfium2"] = m
+    r = types.ModuleType("pypdfium2.raw"); sys.modules["pypdfium2.raw"] = r
+    c = types.ModuleType("pypdfium2._helpers"); sys.modules["pypdfium2._helpers"] = c
+await micropip.install("pdfplumber", deps=False)
+import pdfplumber
+print("pdfplumber", pdfplumber.__version__)
+`);
+    }); stage = 2;
+    await step("4. Loading the StdCheck engine", async () => {
+      const r = await fetch("/lab/engine.zip"); if (!r.ok) throw new Error("engine.zip HTTP " + r.status + " (sign in on the main page first)");
+      const buf = new Uint8Array(await r.arrayBuffer());
+      py.FS.writeFile("/tmp/engine.zip", buf);
+      await py.runPythonAsync(`
+import zipfile, sys, os
+os.makedirs("/app", exist_ok=True)
+zipfile.ZipFile("/tmp/engine.zip").extractall("/app")
+os.chdir("/app"); sys.path.insert(0, "/app")
+os.environ["STDCHECK_DATA"] = "/data"
+`);
+    }); stage = 3;
+    await step("5. Running the whole app in the browser (Flask without a server)", async () => {
+      const out = await py.runPythonAsync(`
+import app as appmod
+c = appmod.app.test_client()
+r = c.post("/api/projects", json={"name": "lab"})
+pid = r.get_json()["id"]
+LAB_PID = pid
+f"version {c.get('/api/version').get_json().get('version')}; created project {pid}; projects listed: {len(c.get('/api/projects').get_json())}"
+`);
+      log("   " + out);
+    }); stage = 4;
+    const f = $("#pdf").files[0];
+    if (f) {
+      await step("6. Reading " + f.name + " (" + (f.size / 1024).toFixed(0) + " KB) as Stage 1", async () => {
+        py.FS.writeFile("/tmp/in.pdf", new Uint8Array(await f.arrayBuffer()));
+        const out = await py.runPythonAsync(`
+import time
+t = time.time()
+import app as appmod
+c = appmod.app.test_client()
+pid = LAB_PID
+r = c.post(f"/api/p/{pid}/stage1", data={"file": (open("/tmp/in.pdf", "rb"), "in.pdf")}, content_type="multipart/form-data")
+j = r.get_json() or {}
+st = c.get(f"/api/p/{pid}/state").get_json()
+s1 = st.get("stage1") or {}
+rows = s1.get("rows", 0)
+rows = rows if isinstance(rows, int) else len(rows)
+f"HTTP {r.status_code}; {j.get('error') or 'no error'}; rows {rows}; {round(time.time()-t, 1)} s in Python"
+`);
+        log("   " + out);
+      }); stage = 5;
+    }
+    $("#verdict").innerHTML = '<span class="ok">Reached step ' + stage + (f ? " (PDF read)" : " (no PDF chosen)") + '</span>';
+  } catch (e) {
+    $("#verdict").innerHTML = '<span class="bad">Stopped after step ' + stage + '</span>';
+  }
+  log("Finished. " + mb());
+  $("#go").disabled = false; $("#copy").disabled = false;
+}
+$("#go").onclick = run;
+$("#copy").onclick = () => { navigator.clipboard.writeText(LOG.join("\n")); $("#copy").textContent = "Copied"; };
+</script></main></body></html>
