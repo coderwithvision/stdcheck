@@ -26,7 +26,7 @@ MONTH_NAMES = ["", "January", "February", "March", "April", "May", "June", "July
 
 
 # ---- sign-in (online version; off when FIREBASE_PROJECT_ID is not set) -----------------------------------------------
-_OPEN = ("/api/version", "/api/config", "/api/session")
+_OPEN = ("/api/version", "/api/config", "/api/session", "/device", "/device/engine.zip")   # /device: the on-device app; it holds no data, the data stays on the device
 
 
 @app.before_request

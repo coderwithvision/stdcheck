@@ -35,6 +35,22 @@ jobs:
       - name: Install Capacitor
         run: npm install --no-audit --no-fund
 
+      # The app opens the live pages (so a code change reaches the phone without a new APK).
+      # Set the repository variable APP_URL to point somewhere else; set it to "bundled" to pack the files inside the APK instead.
+      - name: Where the app loads its screens from
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          python - <<'PY'
+          import json, os
+          url = os.environ.get("APP_URL") or "https://stdcheck.onrender.com/device"
+          cfg = json.load(open("capacitor.config.json"))
+          if url != "bundled":
+              cfg["server"] = {"url": url, "cleartext": False}
+          json.dump(cfg, open("capacitor.config.json", "w"), indent=2)
+          print("app loads from:", url)
+          PY
+
       - name: Create the Android project
         run: npx cap add android
 
