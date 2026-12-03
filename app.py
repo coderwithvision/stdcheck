@@ -89,6 +89,20 @@ def api_cloud():
     return jsonify(st)
 
 
+@app.errorhandler(Exception)
+def _json_errors(e):
+    """Any failure inside /api answers with a readable message instead of an empty error page."""
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        if request.path.startswith("/api/"):
+            return jsonify(error=e.description or e.name), e.code
+        return e
+    app.logger.exception("Unhandled error on %s", request.path)
+    if request.path.startswith("/api/"):
+        return jsonify(error=f"The server hit an error: {e.__class__.__name__}: {e}"), 500
+    raise e
+
+
 @app.route("/api/config")
 def api_config():
     if not auth.enabled():

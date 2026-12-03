@@ -134,7 +134,7 @@ async function api(url, opt) {
   const r = await fetch(url, opt); let j = {};
   try { j = await r.json(); } catch(e) {}
   if (r.status === 401 && j.auth) showLogin("Please sign in again.");
-  if (!r.ok) throw new Error(j.error || r.statusText);
+  if (!r.ok) throw new Error(j.error || (r.status >= 500 ? "The server stopped before it could answer (HTTP " + r.status + "). On a small free host this usually means it ran out of memory or time on a large PDF; try a smaller document or run it on a stronger machine." : (r.statusText || "Request failed (HTTP " + r.status + ")")));
   return j;
 }
 async function loadProjects(selectId) {
