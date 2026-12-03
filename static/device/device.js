@@ -1,0 +1,129 @@
+/* StdCheck "on this device" mode.
+   Replaces the server: every fetch("/api/...") from the page is answered by the Python engine running in a worker on this
+   device, projects are kept in the device's own storage, and PDF pages are drawn here with pdf.js for the engine. */
+(() => {
+  const PDFJS = "4.10.38";
+  const nativeFetch = window.fetch.bind(window);
+  const worker = new Worker("/static/device/worker.js");
+  const pending = new Map();
+  let seq = 0, busy = 0, busySince = 0;
+
+  // ---- small status boxes -------------------------------------------------------------------------------------------
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;inset:0;background:rgba(246,247,249,.97);z-index:99;display:flex;align-items:center;justify-content:center;padding:20px;font:15px system-ui,sans-serif;color:#1f2937";
+  box.innerHTML = '<div style="max-width:380px;text-align:center"><h2 style="margin:0 0 8px">StdCheck</h2><div id="devmsg">Starting the engine on this device…</div><p style="color:#6b7280;font-size:13px">The first start downloads about 40 MB and takes up to a minute. Later starts are faster.</p></div>';
+  const toast = document.createElement("div");
+  toast.style.cssText = "position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#1f2937;color:#fff;padding:8px 14px;border-radius:20px;font:13px system-ui,sans-serif;z-index:98;display:none;max-width:90vw";
+  document.addEventListener("DOMContentLoaded", () => {
+    document.body.appendChild(box); document.body.appendChild(toast);
+    const h = document.querySelector("header .sp");
+    if (h) { const p = document.createElement("span"); p.textContent = "Processing on this device"; p.style.cssText = "font-size:12px;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.2)"; h.before(p); }
+  });
+  const setMsg = t => { const e = document.getElementById("devmsg"); if (e) e.textContent = t; };
+  let toastText = "";
+  const showToast = t => { toastText = t; toast.textContent = t; toast.style.display = t ? "" : "none"; };
+  setInterval(() => { if (busy && Date.now() - busySince > 1500) showToast((toastText.split(" · ")[0] || "Working on this device…") + " · " + Math.round((Date.now() - busySince) / 1000) + " s"); }, 500);
+
+  // ---- talking to the worker --------------------------------------------------------------------------------------
+  worker.onmessage = ev => {
+    const m = ev.data;
+    if (m.type === "progress") { setMsg(m.text); return; }
+    if (m.type === "log") { console.log("[engine]", m.text); return; }
+    const p = pending.get(m.id); if (!p) return;
+    pending.delete(m.id);
+    m.ok ? p.ok(m.result) : p.bad(new Error(m.error));
+  };
+  worker.onerror = e => setMsg("The engine could not start: " + (e.message || "error"));
+  function call(msg, transfer) { return new Promise((ok, bad) => { const id = ++seq; pending.set(id, {ok, bad}); worker.postMessage({...msg, id}, transfer || []); }); }
+
+  const ready = call({type: "init", engine: "/device/engine.zip"}).then(() => { box.remove(); }, e => { setMsg("Could not start: " + e.message); throw e; });
+
+  // ---- PDF pages drawn with pdf.js ------------------------------------------------------------------------------------
+  async function sha1hex(bytes) { const d = await crypto.subtle.digest("SHA-1", bytes); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join(""); }
+  let pdfjsP = null;
+  function pdfjs() {
+    return pdfjsP || (pdfjsP = import(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS}/build/pdf.min.mjs`).then(m => {
+      m.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS}/build/pdf.worker.min.mjs`; return m; }));
+  }
+  async function prerender(bytes, name) {
+    const sha = await sha1hex(bytes), lib = await pdfjs();
+    const pdf = await lib.getDocument({data: bytes.slice(), isEvalSupported: false}).promise;
+    const canvas = document.createElement("canvas");
+    for (let i = 1; i <= pdf.numPages; i++) {
+      showToast("Reading " + name + ": drawing page " + i + " of " + pdf.numPages);
+      const page = await pdf.getPage(i), vp = page.getViewport({scale: 150 / 72});
+      canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({canvasContext: ctx, viewport: vp}).promise;
+      const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
+      const png = new Uint8Array(await blob.arrayBuffer());
+      await call({type: "write", path: `/tmp/pages/${sha}/${i - 1}.png`, bytes: png}, [png.buffer]);
+      page.cleanup();
+    }
+    await pdf.destroy(); canvas.width = canvas.height = 1;
+  }
+  async function preparePdfs(fd) {
+    for (const [, v] of fd.entries()) {
+      if (v instanceof File && (v.type === "application/pdf" || /\.pdf$/i.test(v.name))) await prerender(new Uint8Array(await v.arrayBuffer()), v.name);
+    }
+  }
+
+  // ---- fetch("/api/...") is answered here ---------------------------------------------------------------------------
+  async function deviceFetch(url, init) {
+    await ready;
+    const method = (init.method || "GET").toUpperCase();
+    const headers = {};
+    new Headers(init.headers || {}).forEach((v, k) => { headers[k] = v; });
+    let body = null, ctype = headers["content-type"] || null;
+    busy++; busySince = busy === 1 ? Date.now() : busySince;
+    try {
+      if (init.body instanceof FormData) {
+        await preparePdfs(init.body);
+        showToast("Processing on this device…");
+        const rq = new Request("http://device.local/", {method: "POST", body: init.body});
+        ctype = rq.headers.get("content-type"); body = new Uint8Array(await rq.arrayBuffer());
+      } else if (typeof init.body === "string") { body = new TextEncoder().encode(init.body); }
+      const res = await call({type: "request", method, path: url, ctype, body, headers}, body ? [body.buffer] : []);
+      const h = new Headers(); for (const [k, v] of res.headers) h.append(k, v);
+      return new Response(res.status === 204 || res.status === 304 ? null : res.body, {status: res.status, headers: h});
+    } finally { busy--; if (!busy) showToast(""); }
+  }
+  window.fetch = (input, init = {}) => {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    if (url.startsWith("/api/")) return deviceFetch(url, init);
+    return nativeFetch(input, init);
+  };
+
+  // ---- pictures and downloads that the page links to directly -------------------------------------------------------
+  const blobs = new Map();
+  async function blobUrl(url) {
+    if (blobs.has(url)) return blobs.get(url);
+    const r = await deviceFetch(url, {}); if (!r.ok) throw new Error("HTTP " + r.status);
+    const u = URL.createObjectURL(await r.blob()); blobs.set(url, u); return u;
+  }
+  function fixImages(root) {
+    (root.querySelectorAll ? root.querySelectorAll('img[src^="/api/"]') : []).forEach(img => {
+      const src = img.getAttribute("src");
+      blobUrl(src).then(u => { if (img.getAttribute("src") === src) img.setAttribute("src", u); }).catch(() => {});
+    });
+  }
+  new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches && n.matches('img[src^="/api/"]')) fixImages({querySelectorAll: () => [n]}); else fixImages(n); } })
+    .observe(document.documentElement, {childList: true, subtree: true});
+  document.addEventListener("click", async ev => {
+    const a = ev.target.closest && ev.target.closest('a[href^="/api/"]');
+    if (!a) return;
+    ev.preventDefault();
+    try {
+      showToast("Preparing " + a.textContent.trim() + "…"); busy++; busySince = Date.now();
+      const r = await deviceFetch(a.getAttribute("href"), {});
+      if (!r.ok) { alert("The file could not be made: " + (await r.text())); return; }
+      const cd = r.headers.get("content-disposition") || "", m = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(cd);
+      const name = m ? decodeURIComponent(m[1]) : a.getAttribute("href").split("/").pop().split("?")[0];
+      const u = URL.createObjectURL(await r.blob());
+      const d = document.createElement("a"); d.href = u; d.download = name; document.body.appendChild(d); d.click(); d.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 60000);
+    } finally { busy--; showToast(""); }
+  }, true);
+  window.addEventListener("pagehide", () => call({type: "flush"}));
+})();

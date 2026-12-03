@@ -146,7 +146,7 @@ st = c.get(f"/api/p/{pid}/state").get_json()
 s1 = st.get("stage1") or {}
 rows = s1.get("rows", 0)
 rows = rows if isinstance(rows, int) else len(rows)
-assets = os.listdir(os.path.join(store.project_dir(pid), "assets")) if os.path.isdir(os.path.join(store.project_dir(pid), "assets")) else []
+assets = [f for dp, dn, fn in os.walk(os.path.join(store.project_dir(pid), "assets")) for f in fn]
 f"HTTP {r.status_code}; {j.get('error') or 'no error'}; rows {rows}; figure/table pictures {len(assets)}; {round(time.time()-t, 1)} s in Python; warnings: {(j.get('warnings') or s1.get('warnings') or [])[:3]}"
 `);
         log("   " + out);

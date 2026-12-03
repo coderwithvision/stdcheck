@@ -100,7 +100,15 @@ def lab_page():
     return render_template("lab.html")
 
 
+@app.route("/device")
+def device_page():
+    """The normal screens, with the engine running on this device instead of on the server."""
+    html = render_template("index.html")
+    return html.replace("</head>", '<script src="/static/device/device.js"></script></head>', 1)
+
+
 @app.route("/lab/engine.zip")
+@app.route("/device/engine.zip")
 def lab_engine():
     """The app's own Python files, for the in-browser test (templates and static included)."""
     import io
