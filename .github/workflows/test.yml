@@ -24,25 +24,3 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
-  # Publishes to the free Hugging Face Space after the tests pass.  Skipped until you set the repository
-  # variable HF_SPACE (for example  yourname/stdcheck) and the secret HF_TOKEN (a "write" access token).  See docs/ONLINE_SETUP.md.
-  deploy:
-    needs: pytest
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.HF_SPACE != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Push the app to the Space
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          HF_SPACE: ${{ vars.HF_SPACE }}
-        run: |
-          if [ -z "$HF_TOKEN" ]; then echo "::error::Add the secret HF_TOKEN (see docs/ONLINE_SETUP.md)"; exit 1; fi
-          rm -rf .git tests/samples .github
-          { printf -- '---\ntitle: StdCheck\nemoji: 📑\ncolorFrom: blue\ncolorTo: indigo\nsdk: docker\napp_port: 7860\npinned: false\n---\n\n'; cat README.md; } > README.tmp && mv README.tmp README.md
-          git init -q -b main
-          git config user.name "github-actions" && git config user.email "actions@users.noreply.github.com"
-          git add -A && git commit -q -m "Deploy ${GITHUB_SHA::7}"
-          git push -f "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" main
-          echo "Deployed to https://huggingface.co/spaces/${HF_SPACE}" >> "$GITHUB_STEP_SUMMARY"

@@ -21,6 +21,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 DPI = 300
 VERSION = "v3-psm11"            # part of the cache key: change it whenever the OCR settings change
+def _workers():
+    """OCR threads: up to 4, or STDCHECK_OCR_THREADS (use 1 on a host with little memory)."""
+    try:
+        return max(1, int(os.environ["STDCHECK_OCR_THREADS"]))
+    except (KeyError, ValueError):
+        return max(1, min(4, os.cpu_count() or 1))
+
+
 _WIN_PATHS = (r"C:\Program Files\Tesseract-OCR\tesseract.exe", r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
               os.path.expanduser(r"~\AppData\Local\Programs\Tesseract-OCR\tesseract.exe"))
 _cmd = None
@@ -205,7 +213,7 @@ class PageOCR:
         todo = [n for n in pnos if str(n) not in self.cache]
         if not todo:
             return
-        with tempfile.TemporaryDirectory() as td, ThreadPoolExecutor(max_workers=max(1, min(4, os.cpu_count() or 1))) as ex:
+        with tempfile.TemporaryDirectory() as td, ThreadPoolExecutor(max_workers=_workers()) as ex:
             futs = {}
             for n in todo:
                 p = os.path.join(td, f"p{n}.png")
