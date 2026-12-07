@@ -789,7 +789,7 @@ def _evalc(pid, stage):
 
 def _report_view(rp):
     facts, _ = report_eval.report_facts(rp)
-    return {"id": rp["id"], "filename": rp["filename"], "blocks": len(rp["blocks"]), "facts": len(facts), "warnings": rp.get("warnings", [])}
+    return {"id": rp["id"], "filename": rp["filename"], "kind": rp.get("kind") or "test_report", "blocks": len(rp["blocks"]), "facts": len(facts), "warnings": rp.get("warnings", [])}
 
 
 def _equipment_for(pid, stage, ev):
@@ -803,21 +803,36 @@ def _equipment_for(pid, stage, ev):
     return equipment.for_doc(doc, typed, quant)
 
 
+def _pending_for(pid, stage, ev):
+    doc = store.load_json(pid, f"stage{stage}.json")
+    return report_eval.pending_documents(doc, ev["results"]) if doc else []
+
+
 def _evalc_payload(pid, ev=None, stage=None):
     rs = _reports(pid)
     out = dict(reports=[_report_view(r) for r in rs["reports"]], product=rs.get("product", ""), ai_available=get_provider() is not None,
+               kinds=[{"key": k, "label": l} for k, l in report_eval.UPLOAD_KINDS],
                compliance=[{"key": k, "label": report_eval.LABEL[k]} for k in report_eval.COMPLIANCE])
     if ev:
-        out.update(done=True, equipment=_equipment_for(pid, stage, ev) if stage else (ev.get("equipment") or {}), results=ev["results"], findings=ev.get("findings", []), summary=report_eval.summarise(ev["results"]), ai=ev.get("ai", False))
+        out.update(done=True, pending=_pending_for(pid, stage, ev) if stage else [], equipment=_equipment_for(pid, stage, ev) if stage else (ev.get("equipment") or {}), results=ev["results"], findings=ev.get("findings", []), summary=report_eval.summarise(ev["results"]), ai=ev.get("ai", False))
     else:
         out["done"] = False
     return out
+
+
+def _evalc_payload_for(pid):
+    """Payload with the current evaluation (when there is one for the stage in ?stage=) so that the page keeps its results."""
+    stage = request.args.get("stage", type=int)
+    return _evalc_payload(pid, _evalc(pid, stage) if stage else None, stage)
 
 
 @app.route("/api/p/<pid>/evalc/reports", methods=["POST"])
 def evalc_upload(pid):
     _pid(pid)
     rs = _reports(pid)
+    kind = request.form.get("kind") or "test_report"
+    if kind not in dict(report_eval.UPLOAD_KINDS):
+        return jsonify(error="Unknown kind of document."), 400
     for f in request.files.getlist("files"):
         fn = secure_filename(f.filename) or "report"
         rid = "T" + secrets.token_hex(3)
@@ -827,9 +842,9 @@ def evalc_upload(pid):
             blocks, warns = extract_blocks(path, store.sub_path(pid, "assets"), prefix=rid)
         except Exception as e:
             return jsonify(error=f"{fn}: {e}"), 400
-        rs["reports"].append({"id": rid, "filename": fn, "blocks": blocks, "warnings": warns})
+        rs["reports"].append({"id": rid, "filename": fn, "kind": kind, "blocks": blocks, "warnings": warns})
     store.save_json(pid, "reports.json", rs)
-    return jsonify(ok=True, **_evalc_payload(pid))
+    return jsonify(ok=True, **_evalc_payload_for(pid))
 
 
 @app.route("/api/p/<pid>/evalc/reports/<rid>", methods=["DELETE"])
@@ -838,7 +853,7 @@ def evalc_delete_report(pid, rid):
     rs = _reports(pid)
     rs["reports"] = [r for r in rs["reports"] if r["id"] != rid]
     store.save_json(pid, "reports.json", rs)
-    return jsonify(ok=True, **_evalc_payload(pid))
+    return jsonify(ok=True, **_evalc_payload_for(pid))
 
 
 @app.route("/api/p/<pid>/evalc/product", methods=["PUT"])
@@ -936,6 +951,7 @@ def export(pid, stage, fmt):
             return jsonify(error="Run the test-report evaluation first."), 400
         doc["evalc"], doc["evalc_findings"] = ev["results"], ev.get("findings", [])
         doc["equipment"] = _equipment_for(pid, stage, ev)
+        doc["evalc_pending"] = report_eval.pending_documents(doc, ev["results"])
     if which in ("b", "c"):                               # each evaluation adds its columns to those of the earlier ones that have been run
         eva = _evala(pid, stage)
         if eva is not None:

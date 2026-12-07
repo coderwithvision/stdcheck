@@ -185,6 +185,7 @@ def to_json(doc, path):
             if res:
                 row["test_report_evaluation"] = {k: res.get(k) for k in ("compliance", "observations", "evidence", "source", "edited", "evaluated")}
         doc["test_report_findings"] = doc.pop("evalc_findings", [])
+        doc["pending_documents"] = [{k: v for k, v in p_.items() if k != "uids"} for p_ in doc.pop("evalc_pending", [])]
         for row in doc["rows"]:
             items = (doc.get("equipment") or {}).get(row.get("uid"))
             if items:
@@ -412,6 +413,18 @@ def to_xlsx(doc, path, assets_root=None):
             wf.cell(i, 2, fd.get("param", ""))
             wf.cell(i, 3, fd["text"]).alignment = Alignment(wrap_text=True, vertical="top")
         wf.column_dimensions["A"].width, wf.column_dimensions["B"].width, wf.column_dimensions["C"].width = 14, 28, 110
+
+    if doc.get("evalc_pending"):
+        wp = wb.create_sheet("Pending documents")
+        for i, h in enumerate(["Document still needed", "Rows waiting", "Clauses"], start=1):
+            c = wp.cell(1, i, h)
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor="305496")
+        for i, pd_ in enumerate(doc["evalc_pending"], start=2):
+            wp.cell(i, 1, pd_["label"])
+            wp.cell(i, 2, pd_["count"])
+            wp.cell(i, 3, ", ".join(pd_["clauses"]) + (f" … +{pd_['more']} more" if pd_.get("more") else "")).alignment = Alignment(wrap_text=True, vertical="top")
+        wp.column_dimensions["A"].width, wp.column_dimensions["B"].width, wp.column_dimensions["C"].width = 48, 14, 100
 
     # ---- log sheet
     wl = wb.create_sheet("Amendment log")
@@ -758,6 +771,10 @@ def to_docx(doc, path, assets_root=None):
         d.add_heading("Findings in the test reports", level=2)
         for fd in doc["evalc_findings"]:
             d.add_paragraph(fd["text"], style="List Bullet")
+    if doc.get("evalc_pending"):
+        d.add_heading("Documents still needed to evaluate some requirements", level=2)
+        for pd_ in doc["evalc_pending"]:
+            d.add_paragraph(f"{pd_['label']} – {pd_['count']} row(s): clause " + ", ".join(pd_["clauses"]) + (f" … +{pd_['more']} more" if pd_.get("more") else ""), style="List Bullet")
     if doc.get("insertions"):
         d.add_heading("Referred content inserted", level=2)
         it = d.add_table(rows=1, cols=5)

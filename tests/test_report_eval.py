@@ -165,3 +165,78 @@ def test_test_process_not_described_in_the_reports_is_not_applicable(tmp_path):
 def test_test_process_in_the_reports_that_matches_complies(tmp_path):
     doc, res, _ = run(tmp_path, report="TEST REPORT\nSpecimens were kept for 10 hours at 27 +/- 2 degree Celsius and 65 +/- 5 percent relative humidity before testing.\n")
     assert row(doc, res, "3.2.1")["compliance"] == "complies"
+
+
+# ----------------------------------------------------------------------------- documents the requirements ask for
+def mini_doc(*texts):
+    rows = [{"uid": f"u{i}", "type": "sentence", "key": f"1.{i}", "clause_no": f"1.{i}", "kind": "clause", "lead_in": "", "segments": [{"text": t}]} for i, t in enumerate(texts, 1)]
+    return {"rows": rows, "amendments": {}}
+
+
+def run_mini(doc, reports):
+    typed = classify.classify_doc(doc)
+    return re_.evaluate(doc, typed, objectify.objectify_doc(doc), reports)[0], typed
+
+
+def blocks_of(tmp_path, name, text):
+    p = tmp_path / name
+    p.write_text(text)
+    return extract_blocks(str(p))[0]
+
+
+RMF = "The risk management file for the transducer covers hazard analysis. Residual risk of burns is acceptable."
+
+
+def test_test_based_compliance_check_is_judged_from_the_test_report_not_from_extra_documents(tmp_path):
+    doc = mini_doc("Compliance is checked by the test prescribed in IEC 60529 for IPX7.")
+    rep = {"id": "R1", "filename": "rep.txt", "kind": "test_report", "blocks": blocks_of(tmp_path, "rep.txt", "Ingress protection test IPX7 per IEC 60529: no water ingress, 30 min immersion.\n")}
+    res, typed = run_mini(doc, [rep])
+    assert typed["u1"]["category"] == "verification"
+    r = res["u1"]
+    assert r["evaluated"] is True and not r.get("missing") and r["evidence"]                   # the report lines are shown for judgement
+
+
+def test_requirement_naming_a_document_waits_for_it_and_is_listed_as_pending(tmp_path):
+    doc = mini_doc("Compliance is checked by inspection of the RISK MANAGEMENT FILE.", "Output limits shall be declared in the ACCOMPANYING DOCUMENTS.")
+    rep = {"id": "R1", "filename": "rep.txt", "kind": "test_report", "blocks": blocks_of(tmp_path, "rep.txt", "Test report. Everything passed.\n")}
+    res, _ = run_mini(doc, [rep])
+    assert res["u1"]["compliance"] == "not provided" and res["u1"]["missing"] == ["risk_management_file"] and "Risk Management File" in res["u1"]["observations"][0]
+    pend = re_.pending_documents(doc, res)
+    assert {p["kind"] for p in pend} == {"risk_management_file", "accompanying_documents"} and all(p["count"] == 1 for p in pend)
+
+
+def test_supplying_the_document_moves_the_row_out_of_pending(tmp_path):
+    doc = mini_doc("Compliance is checked by inspection of the RISK MANAGEMENT FILE.")
+    reps = [{"id": "R1", "filename": "rep.txt", "kind": "test_report", "blocks": blocks_of(tmp_path, "rep.txt", "Test report. Everything passed.\n")},
+            {"id": "R2", "filename": "rmf.txt", "kind": "risk_management_file", "blocks": blocks_of(tmp_path, "rmf.txt", RMF + "\n")}]
+    res, _ = run_mini(doc, reps)
+    assert not res["u1"]["missing"] and res["u1"]["needs"] == ["risk_management_file"]
+    assert res["u1"]["evidence"] and res["u1"]["evidence"][0]["file"] == "rmf.txt"
+    assert re_.pending_documents(doc, res) == []
+
+
+def test_a_risk_management_file_is_not_evidence_for_rows_that_do_not_name_it(tmp_path):
+    doc = mini_doc("The risk of burns shall be below 5.")
+    reps = [{"id": "R2", "filename": "rmf.txt", "kind": "risk_management_file", "blocks": blocks_of(tmp_path, "rmf.txt", RMF + "\n")}]
+    res, _ = run_mini(doc, reps)
+    assert not res["u1"]["evidence"]
+
+
+def test_api_documents_are_uploaded_with_a_kind_and_the_page_keeps_its_results(tmp_path):
+    import app as appmod
+    c = appmod.app.test_client()
+    pid = c.post("/api/projects", json={"name": "t"}).get_json()["id"]
+    c.post(f"/api/p/{pid}/stage1", data={"file": open(os.path.join(FX, "master.txt"), "rb")}, content_type="multipart/form-data")
+    c.post(f"/api/p/{pid}/stage2/apply")
+    rep = tmp_path / "rep.txt"
+    rep.write_text(REPORT)
+    bad = c.post(f"/api/p/{pid}/evalc/reports", data={"files": open(rep, "rb"), "kind": "nonsense"}, content_type="multipart/form-data")
+    assert bad.status_code == 400
+    r = c.post(f"/api/p/{pid}/evalc/reports", data={"files": open(rep, "rb")}, content_type="multipart/form-data").get_json()
+    assert r["reports"][0]["kind"] == "test_report" and {"specification", "declaration", "risk_management_file"} <= {k["key"] for k in r["kinds"]}
+    out = c.post(f"/api/p/{pid}/evalc/2/run", json={}).get_json()
+    assert out["done"] and isinstance(out["pending"], list)
+    spec = tmp_path / "spec.txt"
+    spec.write_text("Product specification: 1770 grade steel wire rope, nominal diameter 2.0 mm.\n")
+    r2 = c.post(f"/api/p/{pid}/evalc/reports?stage=2", data={"files": open(spec, "rb"), "kind": "specification"}, content_type="multipart/form-data").get_json()
+    assert r2["done"] and [x["kind"] for x in r2["reports"]] == ["test_report", "specification"]       # results are still there after an upload

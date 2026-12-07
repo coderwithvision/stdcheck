@@ -19,6 +19,7 @@ only mentions, marking, manufacturing declarations ... These go to the AI provid
 import re
 from difflib import SequenceMatcher
 
+from . import classify
 from . import objectify as ob
 
 COMPLIANCE = ["complies", "not-complies", "not applicable", "not provided"]
@@ -361,16 +362,49 @@ def _row_text(row):
     return "".join(s["text"] for s in row.get("segments", []) if not s.get("deleted_by"))
 
 
+# documents that are evidence for the rows that name them, not for every row
+FILE_KINDS = ("risk_management_file", "usability_file", "technical_file", "accompanying_documents", "software_file")
+UPLOAD_KINDS = [("test_report", "Test report"), ("specification", "Product specification"), ("declaration", "Manufacturer's declaration")] + \
+               [(k, classify.DOC_LABEL[k]) for k in FILE_KINDS] + [("other", "Other document")]
+
+
+def pending_documents(doc, results):
+    """[{kind, label, count, clauses, uids}]: documents that rows ask for and nobody has supplied, most rows first."""
+    by = {}
+    rows = {r["uid"]: r for r in doc["rows"]}
+    for uid, r in results.items():
+        for k in r.get("missing") or []:
+            by.setdefault(k, []).append(uid)
+    out = []
+    for k, uids in by.items():
+        clauses = list(dict.fromkeys(rows[u]["clause_no"] for u in uids if u in rows))
+        out.append({"kind": k, "label": classify.DOC_LABEL[k], "count": len(uids), "clauses": clauses[:12], "more": max(0, len(clauses) - 12), "uids": uids})
+    return sorted(out, key=lambda d: -d["count"])
+
+
 def evaluate(doc, typed, quant, reports, product="", provider=None, use_ai=False, keep=None):
     """-> (results {uid: {...}}, findings [..]).  `typed` = Eval B results, `quant` = Eval A results {uid: {"quantities": [...]}}."""
     keep = keep or {}
     facts, lines = [], []
+    pools = []                                             # (kind, facts, lines) of every supplied document
     for rp in reports:
         f, l = report_facts(rp)
-        facts += f
+        pools.append((rp.get("kind") or "test_report", f, l))
+        if (rp.get("kind") or "test_report") not in FILE_KINDS:
+            facts += f                                     # numerical values are taken from reports, specifications, declarations and the like only
         lines += l
+    supplied = {k for k, _, _ in pools}
     ptoks = tokens(product)
-    findings = _report_findings(facts)
+    findings = _report_findings([f for f in facts])
+
+    def pool_for(needs):
+        """Facts and lines a row may be judged from: the test reports etc. and, for a row that points to them, the files it asks for."""
+        ff, ll = [], []
+        for k, f, l in pools:
+            if k not in FILE_KINDS or k in needs:
+                ff += f
+                ll += l
+        return ff, ll
     res = {}
     for row in doc["rows"]:
         uid = row["uid"]
@@ -395,7 +429,16 @@ def evaluate(doc, typed, quant, reports, product="", provider=None, use_ai=False
         else:
             cur = [v for v in row.get("versions", []) if v.get("deleted_by") is None]
             rowtext = ((cur[-1]["content"].get("caption") or "") if cur else "") + " " + row.get("label", "")
-        r_ = _evaluate_row(rowtext, t, qs, facts, lines, ptoks, provider if (use_ai and not is_test) else None, product, findings)
+        needs = classify.documents_needed(rowtext, t.get("category")) if row["type"] == "sentence" else []
+        ffacts, flines = pool_for(needs)
+        r_ = _evaluate_row(rowtext, t, qs, ffacts, flines, ptoks, provider if (use_ai and not is_test) else None, product, findings)
+        if needs:
+            r_["needs"] = needs
+            missing = [k for k in needs if k not in supplied]
+            r_["missing"] = missing
+            if missing and r_["compliance"] in (None, "not provided"):
+                r_["compliance"] = "not provided"
+                r_["observations"] = [f"Needs: {', '.join(classify.DOC_LABEL[k] for k in missing)} - not supplied yet (listed under pending documents)."] + [o for o in r_["observations"] if "Nothing in the test reports" not in o]
         if is_test and r_["compliance"] == "not provided":
             # product test reports are not yet expected to describe the test process: silence is not a failure
             r_["compliance"] = "not applicable"

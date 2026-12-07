@@ -119,3 +119,15 @@ label artwork · photographs of the applied part and its construction · list of
 - "Compliance is checked by ..." rows (compliance check instructions) mostly point to a document (risk management file, technical
   file) or to a test of another standard (IEC 60529). Idea under consideration: prompt the user to upload the document that the row
   names so the row can be evaluated.
+
+## Physical audit is not physical test; documents the requirements ask for (decided with the user)
+
+- Every test is carried out by the laboratory and reported in the test report, so reading a test is a *desktop* audit. "Physical
+  audit" is only for what a laboratory cannot see: the manufacturing process and the marking / packing of the product.
+- Compliance-check instructions ("Compliance is checked by the test prescribed in IEC 60529 ...") are evaluated from the test report
+  like any other row; they do not wait for extra documents. Only those that name a document ("... by inspection of the RISK
+  MANAGEMENT FILE", "declared in the ACCOMPANYING DOCUMENTS") need that document.
+- Before evaluating, the user is asked for the product specification and the manufacturer's declarations. After evaluating, the app
+  lists the documents that rows still ask for (risk management file, accompanying documents, usability / technical / software file,
+  declaration, specification) with the clauses, and the user can add them and evaluate again. A named document is evidence only for
+  the rows that name it.

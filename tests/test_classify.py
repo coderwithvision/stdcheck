@@ -201,14 +201,26 @@ def test_audit_follows_the_category():
     assert cl.classify_text("Sampling shall be done as per IS 3535.", ctx="sampling")["audit"] == "none"
 
 
-def test_compliance_check_instructions_get_desktop_or_physical_from_their_wording():
+def test_compliance_check_instructions_are_desktop_whatever_they_point_to():
+    """Every test is done and reported by the laboratory, so reading it is a desktop audit."""
     assert cl.classify_text("Compliance is checked by inspection of the RISK MANAGEMENT FILE.")["audit"] == "desktop"
-    assert cl.classify_text("Compliance is checked by the test of 201.11.")["audit"] == "physical"
+    assert cl.classify_text("Compliance is checked by the test of 201.11.")["audit"] == "desktop"
+    assert cl.CAT["verification"]["needs_evaluation"]
 
 
-def test_sampling_and_testing_need_no_compliance_evaluation():
+def test_documents_a_requirement_points_to():
+    d = cl.documents_needed
+    assert d("Compliance is checked by inspection of the RISK MANAGEMENT FILE.") == ["risk_management_file"]
+    assert d("Output limits shall be declared in the ACCOMPANYING DOCUMENTS.") == ["accompanying_documents"]       # not a separate declaration
+    assert d("The MANUFACTURER shall declare the accuracy.") == ["declaration"]
+    assert d("The temperature specified by the MANUFACTURER shall not exceed 43 °C.") == ["specification"]
+    assert d("Compliance is checked by the test prescribed in IEC 60529 for IPX7.") == []                          # a test: judged from the test report
+    assert d("A usability engineering file shall be kept.", "sampling") == []
+
+
+def test_sampling_and_testing_are_not_evaluated_for_compliance_in_eval_b():
     assert not cl.CAT["sampling"]["needs_evaluation"] and not cl.CAT["testing"]["needs_evaluation"]
-    assert {k for k, v in cl.CAT.items() if v["needs_evaluation"]} == {"qualitative", "quantitative", "reference", "marking", "manufacturing"}
+    assert {k for k, v in cl.CAT.items() if v["needs_evaluation"]} == {"qualitative", "quantitative", "reference", "marking", "manufacturing", "verification"}
 
 
 def test_results_saved_with_unclear_are_upgraded():

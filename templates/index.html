@@ -94,6 +94,8 @@
   .ev .qchip { display:inline-block; margin:0 3px 3px 0; padding:0 5px; border-radius:4px; font-size:12px; line-height:1.35; font-weight:400; vertical-align:top; }
   .ev .qchip b { font-weight:500; color:#1f3b73; }
   .ev .qunc { display:inline-block; margin:0 3px 3px 0; padding:0 5px; font-size:11.5px; }
+  .docprompt { background:#fff8e1; border:1px solid #f0d98a; border-radius:6px; padding:8px 10px; margin:6px 0; } .docprompt b { display:block; font-size:13px; }
+  .card.pend { border-left:4px solid #e0a800; }
   .aud { display:inline-block; margin-left:4px; padding:0 6px; border-radius:9px; font-size:11px; line-height:1.5; border:1px solid #bbb; background:#fff; color:#444; white-space:nowrap; }
   .aud.a-desktop { border-color:#2f6fd0; color:#1d4f9c; background:#eef4ff; } .aud.a-physical { border-color:#e08a1e; color:#9a5a08; background:#fff5e6; }
   .aud.a-both { border-color:#7a4cc2; color:#5a35a0; background:#f4edfd; }
@@ -436,11 +438,11 @@ function paintEvalB() {
   h += `<div class="catpills" style="margin-top:10px"><span class="pill ${EB.filter==='all'?'sel':''}" onclick="ebFilter('all')">all ${sm.classified}</span>` +
     cats.filter(c => sm.counts[c.key]).map(c => `<span class="pill ${EB.filter===c.key?'sel':''}" onclick="ebFilter('${c.key}')" title="${esc(c.help)}">${esc(c.label)} ${sm.counts[c.key]}</span>`).join("") + `</div>
     <div class="catpills" style="margin-top:6px"><b style="font-size:12px;margin-right:4px">Audit</b>${[["audit:desktop", "Desktop audit", (sm.audit||{}).desktop + (sm.audit||{}).both], ["audit:physical", "Physical audit", (sm.audit||{}).physical + (sm.audit||{}).both], ["audit:both", "Either / both", (sm.audit||{}).both]].map(([k,t,n]) => `<span class="pill ${EB.filter===k?'sel':''}" onclick="ebFilter('${k}')">${t} ${n||0}</span>`).join("")}
-      <span class="help" style="margin:0 0 0 6px">Desktop: documents, records, test reports. Physical: the product, the factory, the line.</span></div>
+      <span class="help" style="margin:0 0 0 6px">Desktop: documents, records and test reports (every test is done and reported by the laboratory). Physical: only what a laboratory cannot see, such as the manufacturing process and the marking of the product.</span></div>
     <div class="row" style="margin-top:6px">${sm.review ? `<span class="pill warn" style="cursor:pointer" onclick="ebFilter('review')">${sm.review} row(s) to check</span>` : ''}
       ${sm.edited ? `<span class="pill" style="cursor:pointer" onclick="ebFilter('edit')">${sm.edited} set by hand</span>` : ''}
       ${sm.ai ? `<span class="pill">${sm.ai} read by AI</span>` : ''}<span class="pill ok">${sm.needs_evaluation} rows need a compliance evaluation</span></div>
-    <p class="help" style="margin-top:6px">Compliance is evaluated for qualitative, quantitative, reference, marking and manufacturing rows. Testing-process instructions are judged in Evaluation C only against what the reports state: a test condition that differs is <i>not complies</i>, and when the reports say nothing the row is <i>not applicable</i>. Sampling, compliance-check instructions and the rest (definitions, scope, notes, lists, headings) are shown for reference only.</p>
+    <p class="help" style="margin-top:6px">Compliance is evaluated for qualitative, quantitative, reference, marking and manufacturing rows. Testing-process instructions are judged in Evaluation C only against what the reports state: a test condition that differs is <i>not complies</i>, and when the reports say nothing the row is <i>not applicable</i>. Compliance-check instructions are judged from the test report, or from the document they name (risk management file, accompanying documents …), which the app asks for. Sampling and the rest (definitions, scope, notes, lists, headings) are shown for reference only.</p>
     <div style="margin-top:8px">${downloads(st, "?eval=b")}</div></div>`;
   const names = {}; for (const [k,v] of Object.entries(doc.amendments||{})) names[k] = v.short || v.label;
   const body = doc.rows.filter(r => {
@@ -484,16 +486,22 @@ async function renderEvalC() {
 function ecSetStage(v) { EC.stage = +v; EC.editing = null; renderEvalC(); }
 function ecFilter(v) { EC.filter = v; paintEvalC(); }
 function ecEdit(uid) { EC.editing = uid; paintEvalC(); }
-async function ecUpload() {
-  const f = $("#ecfiles").files; if (!f.length) return;
+async function ecUpload(fileId, kind, thenRun) {
+  const f = $("#" + (fileId || "ecfiles")).files; if (!f.length) return;
   const fd = new FormData(); for (const x of f) fd.append("files", x);
-  $("#ecmsg").innerHTML = `<div class="msg">Reading the report(s)…</div>`;
-  try { const j = await api(`/api/p/${pid}/evalc/reports`, {method:"POST", body:fd}); EC.data = {...EC.data, ...j}; paintEvalC(); }
+  fd.append("kind", kind || $("#eckind").value);
+  $("#ecmsg").innerHTML = `<div class="msg">Reading the document(s)…</div>`;
+  try { const j = await api(`/api/p/${pid}/evalc/reports?stage=${EC.stage}`, {method:"POST", body:fd}); EC.data = {...EC.data, ...j}; if (thenRun) { await ecRun(true); } else paintEvalC(); }
   catch(e) { $("#ecmsg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }
-async function ecDelReport(id) { const j = await api(`/api/p/${pid}/evalc/reports/${id}`, {method:"DELETE"}); EC.data = {...EC.data, ...j}; paintEvalC(); }
+async function ecDelReport(id) { const j = await api(`/api/p/${pid}/evalc/reports/${id}?stage=${EC.stage}`, {method:"DELETE"}); EC.data = {...EC.data, ...j}; paintEvalC(); }
+function ecHave(kind) { return (EC.data.reports || []).some(r => r.kind === kind); }
 async function ecProduct() { await api(`/api/p/${pid}/evalc/product`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({product: $("#ecprod").value})}); EC.data.product = $("#ecprod").value; }
-async function ecRun() {
+async function ecRun(skipAsk) {
+  if (!skipAsk) {
+    const lack = [["specification", "product specification"], ["declaration", "manufacturer's declaration"]].filter(([k]) => !ecHave(k)).map(x => x[1]);
+    if (lack.length && !confirm("No " + lack.join(" and no ") + " has been added.\n\nRows that depend on them will be listed as pending documents, and you can add them afterwards. Evaluate now?")) return;
+  }
   const b = $("#ecrun"); b.disabled = true; b.textContent = "Evaluating…";
   await ecProduct();
   const ai = $("#ecai") ? $("#ecai").checked : false;
@@ -532,9 +540,13 @@ function paintEvalC() {
     A last column suggests the <b>test equipment</b> an auditor would need for rows that call for an instrument: the <i>range</i> is the value to be checked and the <i>least count</i> (LC, also the accuracy asked for) is the tolerance, or the last decimal place of the value. Rows that are checked from documents or by eye get none.</p>
     <div class="row"><label style="margin:0">Take the output of</label>
       <select class="sm" onchange="ecSetStage(this.value)">${stages.map(k => `<option value="${k}" ${k===st?'selected':''}>${k === 2 ? 'Stage 2 (master + amendments)' : 'Stage ' + k}</option>`).join("")}</select></div>
-    <label>Test report(s) — PDF, DOCX or TXT</label>
-    <div class="row"><input type="file" id="ecfiles" multiple accept=".pdf,.docx,.txt,.md"><button class="primary" style="margin:0" onclick="ecUpload()">Add</button></div><div id="ecmsg"></div>
-    ${d.reports.length ? `<table class="grid" style="margin-top:8px"><tbody>${d.reports.map(r => `<tr><td>${esc(r.filename)}</td><td>${r.facts} numerical value(s) found</td><td>${(r.warnings||[]).map(esc).join("<br>")}</td><td><button class="link" onclick="ecDelReport('${r.id}')">remove</button></td></tr>`).join("")}</tbody></table>` : ''}
+    <div class="docprompt"><b>Before you evaluate — add the product specification and the manufacturer's declarations.</b>
+      <span class="help" style="margin:0">Many requirements are met by what the manufacturer specifies or declares (rated values, intended use, claims, modes). Without them those rows cannot be judged.</span>
+      <div class="catpills" style="margin-top:6px">${[["test_report","Test report(s)"],["specification","Product specification"],["declaration","Manufacturer's declaration"]].map(([k,t]) => `<span class="pill ${ecHave(k) ? 'ok' : 'warn'}">${ecHave(k) ? '✓' : '○'} ${t}</span>`).join("")}</div></div>
+    <label>Add a document — PDF, DOCX or TXT</label>
+    <div class="row"><select class="sm" id="eckind">${(d.kinds||[]).map(k => `<option value="${k.key}">${esc(k.label)}</option>`).join("")}</select>
+      <input type="file" id="ecfiles" multiple accept=".pdf,.docx,.txt,.md"><button class="primary" style="margin:0" onclick="ecUpload()">Add</button></div><div id="ecmsg"></div>
+    ${d.reports.length ? `<table class="grid" style="margin-top:8px"><tbody>${d.reports.map(r => `<tr><td>${esc(r.filename)}</td><td>${esc(((d.kinds||[]).find(k => k.key === r.kind)||{}).label || r.kind)}</td><td>${r.facts} numerical value(s) found</td><td>${(r.warnings||[]).map(esc).join("<br>")}</td><td><button class="link" onclick="ecDelReport('${r.id}')">remove</button></td></tr>`).join("")}</tbody></table>` : ""}
     <label>Product under evaluation (type, grade, size … — used to pick the limits that apply and to judge applicability)</label>
     <input type="text" id="ecprod" value="${esc(d.product||'')}" placeholder="e.g. OPC 43 grade cement in 50 kg bags" onchange="ecProduct()">
     <div class="row" style="margin-top:8px"><button class="primary" id="ecrun" style="margin:0" onclick="ecRun()" ${d.reports.length ? '' : 'disabled'}>${d.done ? 'Re-run' : 'Evaluate'}</button>
@@ -543,17 +555,24 @@ function paintEvalC() {
   if (!d.done) { $("#panel").innerHTML = h; return; }
   const sm = d.summary, c = sm.counts;
   const eqn = Object.keys(d.equipment || {}).length;
-  const pills = [["all","all rows"],["complies",`Complies ${c['complies']}`],["not-complies",`Not complies ${c['not-complies']}`],["not applicable",`Not applicable ${c['not applicable']}`],["not provided",`Not provided ${c['not provided']}`],["tbj",`To be judged ${c['to be judged']}`],["equip",`Needs test equipment ${eqn}`]];
+  const pills = [["all","all rows"],["complies",`Complies ${c['complies']}`],["not-complies",`Not complies ${c['not-complies']}`],["not applicable",`Not applicable ${c['not applicable']}`],["not provided",`Not provided ${c['not provided']}`],["tbj",`To be judged ${c['to be judged']}`],["equip",`Needs test equipment ${eqn}`],["pend",`Waiting for documents ${(d.pending||[]).reduce((n, p) => n + p.count, 0)}`]];
   h += `<div class="card"><div class="catpills">${pills.map(([k,t]) => `<span class="pill ${EC.filter===k?'sel':''}" onclick="ecFilter('${k}')">${t}</span>`).join("")}</div>
     ${sm.edited ? `<span class="pill">${sm.edited} set by hand</span>` : ''}${sm.ai ? ` <span class="pill">${sm.ai} judged by AI</span>` : ''}
     ${(d.findings||[]).length ? `<h3 style="margin:12px 0 4px">Findings in the test reports themselves (${d.findings.length})</h3>${d.findings.map(f => `<div class="finding ${f.kind}">${esc(f.text)}</div>`).join("")}` : `<p class="help" style="margin-top:10px">No contradictions were found inside the test reports.</p>`}
     <div style="margin-top:8px">${downloads(st, "?eval=c")}</div></div>`;
+  if ((d.pending || []).length) {
+    h += `<div class="card pend"><h3 style="margin:0 0 4px">Pending documents — ${d.pending.reduce((n, p) => n + p.count, 0)} row(s) wait for them</h3>
+      <p class="help" style="margin-top:0">These requirements point to documents that have not been supplied. Add them and the rows are evaluated again; until then they stay <i>not provided</i>.</p>
+      <table class="grid"><tbody>${d.pending.map((p, i) => `<tr><td><b>${esc(p.label)}</b><div class="help" style="margin:0">${p.count} row(s): clause ${p.clauses.map(esc).join(", ")}${p.more ? " … +" + p.more + " more" : ""}</div></td>
+        <td><input type="file" id="ecp${i}" multiple accept=".pdf,.docx,.txt,.md" style="max-width:220px"> <button class="primary" style="margin:0;padding:3px 10px" onclick="ecUpload('ecp${i}', '${p.kind}', true)">Add &amp; evaluate again</button></td></tr>`).join("")}</tbody></table></div>`;
+  }
   const names = {}; for (const [k,v] of Object.entries(doc.amendments||{})) names[k] = v.short || v.label;
   const body = doc.rows.filter(r => {
     const res = d.results[r.uid];
     if (r.type === "heading" && EC.filter !== "all") return false;
     if (EC.filter === "all") return true;
     if (EC.filter === "equip") return !!(d.equipment || {})[r.uid];
+    if (EC.filter === "pend") return !!(res && (res.missing || []).length);
     if (!res || res.evaluated === false) return false;
     if (EC.filter === "tbj") return res.compliance === null;
     return res.compliance === EC.filter;

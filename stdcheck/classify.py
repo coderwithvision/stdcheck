@@ -21,8 +21,9 @@ fits) and flagged `review` so that it shows up in the "check" list.
 
 Audit
   Every category also says how the clause is audited: desktop (documents, records, test reports), physical (the
-  product, the factory, the line), both, or none (no compliance evaluation).  Marking and verification rows are
-  refined per row from their wording.
+  product, the factory, the line), both, or none (no compliance evaluation).  Tests are done by the laboratory and reported, so
+  they are desktop; physical audit is for what a laboratory cannot see (manufacturing process, marking / packing).  Marking rows
+  are refined per row from their wording.
 """
 import re
 
@@ -40,14 +41,16 @@ CATEGORIES = [
     ("scope", "Scope / Exclusions", "Informative", False, "What the standard covers, applies to or leaves out."),
     ("informative", "Informative", "Informative", False, "Notes, examples, explanations, lists of referred standards: no compliance to evaluate."),
     ("heading", "Heading", "Structure", False, "Clause or annex title."),
-    ("verification", "Compliance Check Instruction", "Test method", False, "Says how compliance with a requirement is checked: 'Compliance is checked by inspection of the risk management file / by the test of ...'."),
+    ("verification", "Compliance Check Instruction", "Test method", True, "Says how compliance with a requirement is checked: 'Compliance is checked by inspection of the risk management file / by the test of ...'."),
     ("listing", "Contents / Index / Bibliography Entry", "Informative", False, "Table-of-contents or index lines, bibliography and literature entries, lists of authors: nothing to comply with."),
     ("applicability", "Applicability / Modification Instruction", "Structure", False, "How this document relates to another one: 'Clause 12 of the general standard applies, except as follows', 'Replacement:', 'Addition:'."),
 ]
 CAT_ORDER = [c[0] for c in CATEGORIES]
 # audit: where the compliance is looked at.  desktop = documents / records / test reports, physical = the product or the
 # factory, both = either, none = nothing to evaluate for compliance.
-AUDIT_OF = {"qualitative": "desktop", "quantitative": "desktop", "reference": "desktop", "marking": "both", "manufacturing": "physical"}
+# A test is always carried out by the laboratory and reported in the test report, so reading it is a desktop audit; physical
+# audit is left for what a laboratory cannot see: the manufacturing process and the marking / packing of the product.
+AUDIT_OF = {"qualitative": "desktop", "quantitative": "desktop", "reference": "desktop", "verification": "desktop", "marking": "both", "manufacturing": "physical"}
 AUDIT_LABEL = {"desktop": "Desktop", "physical": "Physical", "both": "Desktop + physical", "none": "No evaluation"}
 # categories for which a piece of test equipment may be needed to verify the compliance (equipment.py decides per row)
 EQUIPMENT_CATS = ("qualitative", "quantitative", "reference", "marking", "testing", "manufacturing", "verification")
@@ -138,6 +141,41 @@ NOTE_START = re.compile(r"^\s*(?:NOTE|NOTES|EXAMPLE|EXAMPLES|REMARK)\b", re.I)
 
 
 # --------------------------------------------------------------------------- helpers
+# --------------------------------------------------------------------------- documents a requirement refers to
+DOC_KINDS = [
+    # key, label, regex
+    ("risk_management_file", "Risk Management File", _rx(r"risk\s+management\s+(?:file|process|results?|documentation|report)|results\s+of\s+the\s+risk\s+(?:analysis|management)")),
+    ("usability_file", "Usability Engineering File", _rx(r"usability\s+engineering\s+file|usability\s+(?:file|validation)")),
+    ("technical_file", "Technical File", _rx(r"technical\s+(?:file|documentation)|design\s+(?:file|documentation)")),
+    ("accompanying_documents", "Accompanying Documents (instructions for use / manual)", _rx(r"accompanying\s+documents?|instructions?\s+for\s+use|user\s+manual|operating\s+manual|technical\s+description")),
+    ("software_file", "Software documentation", _rx(r"software\s+(?:validation|life[- ]?cycle|documentation|development\s+plan|requirements\s+specification)")),
+    ("declaration", "Manufacturer's declaration", _rx(r"manufacturer'?s?\s+declaration|declaration\s+(?:of|from|by)\b|\bdeclar(?:e|ed|es|ing|ation)\b|manufacturer\s+claims?\b")),
+    ("specification", "Product specification", _rx(r"specified\s+by\s+the\s+manufacturer|manufacturer'?s?\s+specification|product\s+specification|data\s*sheet|rated\s+(?:voltage|current|power|frequency|load|supply)|intended\s+use\b|stated\s+by\s+the\s+manufacturer")),
+]
+DOC_LABEL = {k: l for k, l, _ in DOC_KINDS}
+DOC_LABEL["test_report"] = "Test report"
+DOC_LABEL["other"] = "Other document"
+STRICT_DECLARATION = _rx(r"manufacturer'?s?\s+declaration|declaration\s+of\s+conformity|declaration\s+(?:from|by)\b")
+DOC_CATEGORIES = ("qualitative", "quantitative", "reference", "marking", "manufacturing", "verification")
+
+
+def documents_needed(text, category=None):
+    """Keys of the documents a requirement points to (risk management file, accompanying documents, declaration, specification ...), in order.
+
+    A requirement "declared in the ACCOMPANYING DOCUMENTS" needs those documents, not a separate declaration; a plain 'declared' or
+    'specified by the manufacturer' needs the declaration / specification."""
+    if category is not None and category not in DOC_CATEGORIES:
+        return []
+    found = [k for k, _, rx in DOC_KINDS if rx.search(text or "")]
+    specific = [k for k in found if k not in ("declaration", "specification")]
+    if specific:
+        if "declaration" in found and not STRICT_DECLARATION.search(text or ""):
+            found.remove("declaration")
+        if "specification" in found and not re.search(r"product\s+specification|manufacturer'?s?\s+specification", text or "", _I):
+            found.remove("specification")
+    return found
+
+
 def row_text(row):
     return "".join(s["text"] for s in row.get("segments", []) if not s.get("deleted_by"))
 
@@ -317,12 +355,6 @@ def _audit(key, text=""):
         if phys:
             return "physical"
         return "desktop" if doc or PROVIDE_RX.search(text) else "both"
-    if key == "verification":
-        doc = bool(re.search(r"\binspection\s+of\s+(?:the\s+)?[A-Z][A-Z ]*(?:FILE|DOCUMENT|RECORD)|\b(?:documents?|documentation|records?|file|certificates?|reports?|declaration|results?\s+of\s+the)\b", text, _I)) if text else False
-        phys = bool(re.search(r"\b(?:tests?|operation|functional|measure\w*|rubbing|visual|inspection\s+of\s+the\s+(?:equipment|product|probe|device|assembly|transducer))\b", text, _I)) if text else False
-        if doc and not phys:
-            return "desktop"
-        return "physical" if phys and not doc else "both"
     return base
 
 
