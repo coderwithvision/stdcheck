@@ -1,20 +1,19 @@
 """Evaluation C, second level - which test equipment would an auditor need to verify a row?
 
 For the rows whose category can need an instrument (qualitative, quantitative, reference, marking, testing,
-manufacturing, compliance-check instructions) the app suggests the equipment, the RANGE it has to cover, the ACCURACY
-and the LEAST COUNT it needs - for example "Universal testing machine, range 255-765 MPa, accuracy +/-5 MPa, least count 1 MPa".
+manufacturing, compliance-check instructions) the app suggests the equipment, the RANGE it has to cover and the LEAST COUNT
+it needs - the least count is also the accuracy asked of the instrument; equipment errors are not gone into.
+Example: "tensile strength at least 510 MPa" -> Universal testing machine, range 510 MPa, LC 1 MPa;
+         "10 mm +/- 0.01 mm"                 -> Length measurement device, range 10 mm, LC 0.01 mm.
 
-The suggestion is rule-based and uses
-  - the quantities found by Evaluation A (value, limit, tolerance, unit, dimension) for range / accuracy / least count, and
-  - the wording of the row (apparatus named, kind of test, appearance checks) for the kind of instrument.
-A row that needs no instrument (a pure document check, a statement without a measurable quantity) gets nothing: the
-column stays empty rather than inventing equipment.  When an AI provider is configured and has `equipment()`, it may be
-asked about rows that look like they need an instrument but where the rules found none.
-
-Rules of thumb used (written on the page so that the auditor can disagree with them):
-  * a requirement with a tolerance +/-T      -> least count <= T/10, accuracy <= +/-T/4  (instrument at least 4 times better than the tolerance)
-  * a requirement with only a minimum/maximum L -> least count <= 0.2 % of L, accuracy <= +/-1 % of L
-  * range: a minimum / maximum L -> 0.5 L to 1.5 L;  a range a-b -> a to b with 10 % margin;  v +/- T -> v-3T to v+3T
+Nothing is added to what the requirement says:
+  * range         = the value (or the range a-b) that is checked, as written in the requirement;
+  * least count   = the tolerance when there is one; otherwise the last decimal place of the value as written
+                    (510 -> 1, 43 -> 1, 0.5 -> 0.1, 12.5 -> 0.1).
+The kind of instrument comes from the name of the quantity, its dimension and the apparatus named in the row.  A row that
+needs no instrument (a document check, a statement without a measurable quantity) gets nothing.  When an AI provider is
+configured and has `equipment()`, it may be asked about rows that look like they need an instrument but where the rules
+found none.
 """
 import math
 import re
@@ -29,6 +28,16 @@ def _rx(p):
 
 
 # --------------------------------------------------------------------------- numbers
+def _plain(name):
+    """Equipment name without calibration classes, standards numbers and error statements (equipment errors are not gone into)."""
+    n = re.sub(r"\s*\((?=[^)]*(?:alibrat|Class|\bIS\b|ISO|IEC|resolution|\bmg\b|Type K|verified|true RMS|true-RMS|4-wire|F1-M1))[^)]*\)", "", name)
+    n = re.sub(r"\b(?:[Cc]alibrated|[Vv]erified|[Dd]igitising)\s+", "", n)
+    n = re.sub(r"\s+(?:with|at)\s+(?:two-point buffer calibration|calibration foils|calibrated [^,]*|true-RMS reading|trip-current setting|the rated test voltage|verified striker|reference material|calibrator)\b", "", n)
+    n = re.sub(r"\s+(?:with\s+)?(?:two-point buffer calibration)", "", n)
+    n = n.strip(" ,;")
+    return n[:1].upper() + n[1:]
+
+
 def _f(x):
     try:
         return float(str(x).replace(",", "").replace("−", "-").replace("±", "").strip())
@@ -84,46 +93,33 @@ def _tol_abs(q):
     return abs(t)
 
 
+def _decimals(x):
+    t = str(x).replace(",", ".").strip()
+    return len(t.split(".")[1]) if "." in t else 0
+
+
 def needs(q):
-    """-> dict(lo, hi, accuracy, lc, basis) in the unit of the quantity."""
+    """-> dict(range, lc, basis): the value checked, as written, and the least count it needs (tolerance, else last decimal of the value)."""
     v, v2 = _f(q.get("value")), _f(q.get("value2"))
     if v is None:
         return None
     T = _tol_abs(q)
     if q.get("shape") == "range" and v2 is not None:
-        a, b = sorted((v, v2))
-        m = (b - a) * 0.1 or abs(b) * 0.1
-        lo, hi = max(0.0, a - m) if a >= 0 else a - m, b + m
-        ref = (b - a) or abs(b)
-        acc, lc, basis = nice_floor(ref / 50), nice_floor(ref / 200), f"range {fmt(a)}-{fmt(b)}"
+        rng = f"{fmt(v)} \u2013 {fmt(v2)}"
+        lc = 10.0 ** -max(_decimals(q.get("value")), _decimals(q.get("value2")))
+        basis = "range as written"
     elif T:
-        lo, hi = v - 3 * T, v + 3 * T
-        if v >= 0 and lo < 0:
-            lo = 0.0
-        acc, lc, basis = nice_floor(T / 4), nice_floor(T / 10), f"tolerance ±{fmt(T)}"
+        rng, lc, basis = fmt(v), T, f"tolerance \u00b1{fmt(T)}"
     else:
-        a = abs(v)
-        if a == 0:
+        if v == 0:
             return None
-        lo, hi = 0.5 * a, 1.5 * a
-        acc, lc = nice_floor(a * 0.01), nice_floor(a * 0.002)
+        rng, lc = fmt(v), 10.0 ** -_decimals(q.get("value"))
         basis = {"min": "minimum", "max": "maximum"}.get(q.get("limit"), "value") + f" {fmt(v)}"
-    return {"lo": lo, "hi": hi, "accuracy": acc, "lc": lc, "basis": basis}
-
-
-def _round_sig(x, up):
-    """Two significant figures, rounded down (lower end of a range) or up (upper end)."""
-    if not x:
-        return 0.0
-    e = math.floor(math.log10(abs(x))) - 1
-    f = 10 ** e
-    return (math.ceil(x / f - 1e-9) if up else math.floor(x / f + 1e-9)) * f
+    return {"range": rng, "lc": lc, "basis": basis}
 
 
 def _rng(n, unit):
-    lo, hi = n["lo"], n["hi"]
-    lo_s = fmt(_round_sig(lo, False)) if lo and lo > 0 else "0"
-    return f"{lo_s} – {fmt(_round_sig(hi, True))}{_unit(unit)}"
+    return f"{n['range']}{_unit(unit)}"
 
 
 # --------------------------------------------------------------------------- instruments
@@ -215,21 +211,7 @@ def _family(eq):
 
 
 def _length_instrument(n, unit):
-    """Calliper / micrometer / steel rule / tape from the least count needed."""
-    lc = n["lc"]
-    u = (unit or "").lower()
-    k = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "µm": 0.001, "um": 0.001, "in": 25.4}.get(u)
-    lc_mm = lc * k if (lc and k) else None
-    top_mm = n["hi"] * k if k else None
-    if lc_mm is None:
-        return "Length-measuring instrument (steel rule / vernier calliper / micrometer to suit the tolerance)", ""
-    if top_mm and top_mm > 300 and lc_mm >= 0.5:
-        return "Steel rule / measuring tape (Class 1)", f"Least count 1 mm or better."
-    if lc_mm >= 0.02:
-        return "Digital / vernier calliper (calibrated against gauge blocks)", ""
-    if lc_mm >= 0.001:
-        return "Micrometer (outside / depth, calibrated against gauge blocks)", ""
-    return "Comparator / optical measuring system (profile projector, CMM)", ""
+    return "Length measurement device", ""
 
 
 def _pick(q, text):
@@ -254,11 +236,12 @@ def _rows_equipment(text, category, quants):
     """Rule-based suggestions for one row -> list of dicts."""
     out, seen = [], set()
 
-    def add(eq, rng="", acc="", lc="", why="", note=""):
+    def add(eq, rng="", lc="", why=""):
+        eq = _plain(eq)
         if eq in seen:
             return
         seen.add(eq)
-        out.append({"equipment": eq, "range": rng, "accuracy": acc, "least_count": lc, "basis": why, "note": note, "source": "rules"})
+        out.append({"equipment": eq, "range": rng, "least_count": lc, "basis": why, "source": "rules"})
 
     for q in quants or []:
         n = needs(q)
@@ -276,10 +259,9 @@ def _rows_equipment(text, category, quants):
         if not pick:
             continue
         eq, note = pick
-        acc = f"±{fmt(n['accuracy'])}{_unit(unit)}" if n["accuracy"] else ""
         lc = f"{fmt(n['lc'])}{_unit(unit)}" if n["lc"] else ""
         label = (q.get("name") or "").strip()
-        add(eq, _rng(n, unit), acc, lc, (label + ": " if label else "") + n["basis"], note)
+        add(eq, _rng(n, unit), lc, (label + ": " if label else "") + n["basis"])
 
     for rx, eq, note in BY_TEXT:
         if rx.search(text or ""):
@@ -287,7 +269,7 @@ def _rows_equipment(text, category, quants):
                 continue
             if eq.startswith("Visual inspection") and category not in ("marking", "manufacturing", "verification", "testing"):
                 continue
-            add(eq, "", "", "", "named or implied in the row", note or "")
+            add(eq, "", "", "named or implied in the row")
     return out
 
 
@@ -340,20 +322,18 @@ def _clean_ai(ai):
     items = []
     for x in (ai or [])[:3]:
         if isinstance(x, dict) and str(x.get("equipment") or "").strip():
-            items.append({"equipment": str(x["equipment"]).strip()[:160], "range": str(x.get("range") or "")[:60], "accuracy": str(x.get("accuracy") or "")[:60],
-                          "least_count": str(x.get("least_count") or "")[:40], "basis": "AI suggestion", "note": str(x.get("note") or "")[:160], "source": "ai"})
+            items.append({"equipment": _plain(str(x["equipment"]).strip()[:160]), "range": str(x.get("range") or "")[:60],
+                          "least_count": str(x.get("least_count") or "")[:40], "basis": "AI suggestion", "source": "ai"})
     return items
 
 
 def text_of(items):
-    """One cell of text for exports: 'Equipment | range | accuracy | least count' per line."""
+    """One cell of text for exports: 'Equipment, range ..., LC ...' per line."""
     lines = []
     for i in items or []:
         bits = [i["equipment"]]
         if i.get("range"):
             bits.append("range " + i["range"])
-        if i.get("accuracy"):
-            bits.append("accuracy " + i["accuracy"])
         if i.get("least_count"):
             bits.append("LC " + i["least_count"])
         lines.append(", ".join(bits))

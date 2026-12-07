@@ -145,7 +145,7 @@ def extra_columns(doc):
     if doc.get("evalc"):
         cols.append(("obs", "Observations (Evaluation C)"))
         cols.append(("cmp", "Compliance (Evaluation C)"))
-        cols.append(("equ", "Test equipment: range, accuracy, least count (Evaluation C)"))
+        cols.append(("equ", "Test equipment: range, least count (Evaluation C)"))
     return cols
 
 
@@ -188,7 +188,7 @@ def to_json(doc, path):
         for row in doc["rows"]:
             items = (doc.get("equipment") or {}).get(row.get("uid"))
             if items:
-                row["test_equipment"] = [{k: i.get(k, "") for k in ("equipment", "range", "accuracy", "least_count", "basis", "source")} for i in items]
+                row["test_equipment"] = [{k: i.get(k, "") for k in ("equipment", "range", "least_count", "basis", "source")} for i in items]
         doc.pop("equipment", None)
     typ = doc.pop("typed", None)
     if typ:

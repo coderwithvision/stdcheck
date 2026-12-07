@@ -109,7 +109,13 @@ label artwork · photographs of the applied part and its construction · list of
 - Rows that did not fit the old 12 categories were mostly: "Clause N of the general standard applies, except as follows:",
   "Compliance is checked by ...", contents / index / bibliography lines, and imperative steps without "shall". They now have their own
   categories (applicability, verification, listing) or are read as instructions. "Unclear" is gone: it is a *check* flag.
-- Test equipment is suggested only where an instrument is genuinely needed: least count <= tolerance / 10, accuracy <= tolerance / 4,
-  and for a bare minimum / maximum L: least count <= 0.2 % of L, accuracy <= 1 % of L, range 0.5 L - 1.5 L.
-- A test condition in the report that departs from the method (23 C against 27 C +/- 2) is still reported even though testing rows are
-  not otherwise evaluated for compliance.
+- Test equipment is suggested only where an instrument is genuinely needed. Range = the value being checked, as written (510 MPa ->
+  510 MPa; 10 mm +/- 0.01 mm -> 10 mm). Least count = the tolerance when there is one, otherwise the last decimal place of the value
+  (510 -> 1). Least count and accuracy are the same thing here; equipment errors, calibration classes and wider "safe" ranges are
+  deliberately not asked for (no extra compliance burden on the manufacturer).
+- Testing-process instructions: today's product test reports almost never describe the test process, so a testing sentence is
+  evaluated against the reports only for departures (23 C against 27 +/- 2 C -> not complies; matches -> complies); when the reports
+  say nothing the row is "not applicable", not "not provided". Revisit when test reports become more uniform.
+- "Compliance is checked by ..." rows (compliance check instructions) mostly point to a document (risk management file, technical
+  file) or to a test of another standard (IEC 60529). Idea under consideration: prompt the user to upload the document that the row
+  names so the row can be evaluated.

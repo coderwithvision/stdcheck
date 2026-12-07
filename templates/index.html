@@ -440,7 +440,7 @@ function paintEvalB() {
     <div class="row" style="margin-top:6px">${sm.review ? `<span class="pill warn" style="cursor:pointer" onclick="ebFilter('review')">${sm.review} row(s) to check</span>` : ''}
       ${sm.edited ? `<span class="pill" style="cursor:pointer" onclick="ebFilter('edit')">${sm.edited} set by hand</span>` : ''}
       ${sm.ai ? `<span class="pill">${sm.ai} read by AI</span>` : ''}<span class="pill ok">${sm.needs_evaluation} rows need a compliance evaluation</span></div>
-    <p class="help" style="margin-top:6px">Compliance is evaluated for qualitative, quantitative, reference, marking and manufacturing rows. Sampling, testing, compliance-check instructions and the rest (definitions, scope, notes, lists, headings) are shown for reference only.</p>
+    <p class="help" style="margin-top:6px">Compliance is evaluated for qualitative, quantitative, reference, marking and manufacturing rows. Testing-process instructions are judged in Evaluation C only against what the reports state: a test condition that differs is <i>not complies</i>, and when the reports say nothing the row is <i>not applicable</i>. Sampling, compliance-check instructions and the rest (definitions, scope, notes, lists, headings) are shown for reference only.</p>
     <div style="margin-top:8px">${downloads(st, "?eval=b")}</div></div>`;
   const names = {}; for (const [k,v] of Object.entries(doc.amendments||{})) names[k] = v.short || v.label;
   const body = doc.rows.filter(r => {
@@ -529,7 +529,7 @@ function paintEvalC() {
     <p class="help">Upload the test report(s) of the product. Every requirement that needs a check gets <b>observations</b> and one of four compliance values: <i>complies</i>, <i>not complies</i>, <i>not applicable</i>, <i>not provided</i>.
     Numerical limits (from Evaluation A) are compared with the values reported; requirements the reports never mention are <i>not provided</i>. Wherever the reports contradict each other, or say “pass” for a value that fails, the observations say so.
     What the rules cannot judge (appearance, marking, method followed …) stays <i>To be judged</i> with the report lines shown, or is judged by the AI when one is configured. <i>Not applicable</i> is always a judgement and needs a reason.
-    A last column suggests the <b>test equipment</b> an auditor would need for rows that call for an instrument (range, accuracy and least count follow from the limit and tolerance; ≤ ⅒ tolerance for least count, ≤ ¼ tolerance for accuracy). Rows that are checked from documents or by eye get none.</p>
+    A last column suggests the <b>test equipment</b> an auditor would need for rows that call for an instrument: the <i>range</i> is the value to be checked and the <i>least count</i> (LC, also the accuracy asked for) is the tolerance, or the last decimal place of the value. Rows that are checked from documents or by eye get none.</p>
     <div class="row"><label style="margin:0">Take the output of</label>
       <select class="sm" onchange="ecSetStage(this.value)">${stages.map(k => `<option value="${k}" ${k===st?'selected':''}>${k === 2 ? 'Stage 2 (master + amendments)' : 'Stage ' + k}</option>`).join("")}</select></div>
     <label>Test report(s) — PDF, DOCX or TXT</label>
@@ -570,12 +570,12 @@ function paintEvalC() {
     const tcell = t ? `<span class="tb g-${(t.group||"").split(" ")[0]}">${esc(t.label)}</span>` : "";
     const ev = res && res.evidence && res.evidence.length ? `<details><summary style="font-size:12px;color:#666">report lines (${res.evidence.length})</summary>${res.evidence.map(e => `<div class="tbwhy">${esc(e.file)}, ${esc(e.where)}: ${esc(e.text)}</div>`).join("")}</details>` : "";
     const obs = res ? `<div class="obs">${(res.observations||[]).map(o => `<div>${esc(o)}</div>`).join("")}</div>${ev}` : "";
-    const eqc = ((d.equipment || {})[r.uid] || []).map(i => `<div class="eqi" title="${esc(i.basis || "")}${i.note ? " — " + esc(i.note) : ""}"><b>${esc(i.equipment)}</b>` +
-      ((i.range || i.accuracy || i.least_count) ? `<div class="eqs">${i.range ? "Range " + esc(i.range) : ""}${i.accuracy ? " · Accuracy " + esc(i.accuracy) : ""}${i.least_count ? " · LC " + esc(i.least_count) : ""}</div>` : "") +
+    const eqc = ((d.equipment || {})[r.uid] || []).map(i => `<div class="eqi" title="${esc(i.basis || "")}"><b>${esc(i.equipment)}</b>` +
+      ((i.range || i.least_count) ? `<div class="eqs">${i.range ? "Range " + esc(i.range) : ""}${i.least_count ? (i.range ? " · " : "") + "LC " + esc(i.least_count) : ""}</div>` : "") +
       (i.source === "ai" ? `<div class="eqn">AI suggestion</div>` : "") + `</div>`).join("");
     return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td class="rq">${req}</td><td class="qcol">${tcell}</td><td class="qcol">${obs}</td><td class="qcol">${ecCell(r.uid, res)}</td><td class="qcol">${eqc}</td></tr>`;
   }).join("");
-  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid ev">${evCols([4, 7, 0, 10, 20, 11, 22])}<thead><tr><th>Sr.</th><th>Clause</th><th>Requirement (sentence / table / figure)</th><th>Type (Eval B)</th><th>Observations</th><th>Compliance</th><th>Test equipment · range · accuracy · LC</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid ev">${evCols([4, 7, 0, 10, 20, 11, 22])}<thead><tr><th>Sr.</th><th>Clause</th><th>Requirement (sentence / table / figure)</th><th>Type (Eval B)</th><th>Observations</th><th>Compliance</th><th>Test equipment · range · LC</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 // ---------- stage 1

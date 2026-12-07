@@ -142,9 +142,10 @@ def get_provider():
 
 EQ_SYSTEM = (
     "You advise an auditor which test equipment is needed to verify ONE requirement or test instruction of a technical standard. "
-    'Reply with JSON only: a list (at most 3) of {"equipment": name, "range": "e.g. 0-1000 MPa", "accuracy": "e.g. +/-5 MPa", "least_count": "e.g. 1 MPa", "note": short}. '
+    'Reply with JSON only: a list (at most 3) of {"equipment": generic name, "range": "the value to be checked, e.g. 510 MPa", "least_count": "e.g. 1 MPa"}. '
     "Reply with [] when the requirement is checked from documents, records or by eye and no instrument is genuinely needed. "
-    "The range must cover the values in the requirement; the accuracy must be at least 4 times finer than any tolerance and the least count at least 10 times finer. Never invent values."
+    "The range is the value (or range) given in the requirement, nothing wider. The least count is the tolerance when one is given, otherwise the last decimal place of the value. "
+    "Do not mention calibration, classes or equipment errors. Never invent values."
 )
 
 

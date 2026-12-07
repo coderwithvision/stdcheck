@@ -148,9 +148,20 @@ def test_api_flow_and_export(tmp_path):
     f.write_bytes(x.data)
     wb = openpyxl.load_workbook(f)
     head = next(r_ for r_ in wb.active.iter_rows(values_only=True) if r_ and r_[0] == "Sr. No.")
-    assert [h for h in head if h][3:] == ["Quantitative parameters (Evaluation A)", "Type of sentence (Evaluation B)", "Observations (Evaluation C)", "Compliance (Evaluation C)", "Test equipment: range, accuracy, least count (Evaluation C)"]
+    assert [h for h in head if h][3:] == ["Quantitative parameters (Evaluation A)", "Type of sentence (Evaluation B)", "Observations (Evaluation C)", "Compliance (Evaluation C)", "Test equipment: range, least count (Evaluation C)"]
     assert "Report findings" in wb.sheetnames
     assert c.get(f"/api/p/{pid}/export/2/docx?eval=c").status_code == 200
     j = c.get(f"/api/p/{pid}/export/2/json?eval=c").get_json()
     assert any(r_.get("test_report_evaluation") for r_ in j["rows"]) and j["test_report_findings"]
     assert c.delete(f"/api/p/{pid}/evalc/reports/{r['reports'][0]['id']}").get_json()["reports"] == []
+
+
+def test_test_process_not_described_in_the_reports_is_not_applicable(tmp_path):
+    doc, res, _ = run(tmp_path, report="TEST REPORT\nTensile strength of wire: 1790 MPa.\n")
+    r = row(doc, res, "3.2.1")                                     # conditioning at 27 +/- 2 C: the report says nothing about it
+    assert r["compliance"] == "not applicable" and r["evaluated"] is True and "not required" in r["observations"][0]
+
+
+def test_test_process_in_the_reports_that_matches_complies(tmp_path):
+    doc, res, _ = run(tmp_path, report="TEST REPORT\nSpecimens were kept for 10 hours at 27 +/- 2 degree Celsius and 65 +/- 5 percent relative humidity before testing.\n")
+    assert row(doc, res, "3.2.1")["compliance"] == "complies"

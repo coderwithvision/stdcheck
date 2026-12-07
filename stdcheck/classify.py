@@ -125,7 +125,7 @@ STRUCT_CTX = {
 }
 LISTING_RX = _rx(r"\.{5,}|(?:\s\.){5,}|^\W*[A-Z][A-Za-z'\u2019\-]+(?:\s[A-Za-z'\u2019\-]+)?,\s+[A-Z]{1,3}\.?(?:[,;\s]+[A-Z][A-Za-z'\-]+,\s+[A-Z]{1,3}\.?)*[.,]?\s*$|^\W*(?:IEC|ISO|IS|BS|EN|ASTM)\s*\d{2,6}(?:-\d+)?\s*:\s*(?:19|20)\d{2},\s*\d[\d.]*\s+[A-Z]")
 IMPER = _rx(r"^\W*(?:\([a-z0-9]+\)\s*)?(?:provide|state|indicate|display|include|record|report|specify|declare|give|identify|list|supply|furnish|mix|degas|place|immerse|measure|weigh|heat|cool|connect|fill|adjust|ensure|use|repeat|determine|calculate|allow|take|add|dissolve|dilute|stir|filter|wash|dry|set|select|position|mount|switch|turn|operate|apply|rinse|prepare|obtain|note|read)\b")
-VERIF_RX = _rx(r"^\W*compliance(?:\s+with\s+[^,.;]{1,60}?)?\s+(?:is|are|shall\s+be|may\s+be|can\s+be|will\s+be)\s+(?:checked|verified|determined|tested|confirmed|demonstrated|assessed)\b|^\W*(?:conformity|conformance)\s+(?:is|shall\s+be)\s+(?:checked|verified)\b|^\W*check\s+compliance\s+by\b")
+VERIF_RX = _rx(r"(?:^|[:;.]\s+)\W*(?:compliance(?:\s+with\s+[\w.\s()\-/]{1,90}?)?|determination\s+of\s+compliance)\s+(?:is|are|shall\s+be|may\s+be|can\s+be|will\s+be)\s+(?:checked|verified|determined|tested|confirmed|demonstrated|assessed|based\s+upon)\b|^\W*(?:conformity|conformance)\s+(?:is|shall\s+be)\s+(?:checked|verified)\b|^\W*check\s+compliance\s+by\b")
 APPLIC_LEAD = _rx(r"^\W*(?:addition|additional\s+(?:clause|subclause)|replacement|amendment|modification|deletion|substitution)s?\s*[:\u2014\u2013-]\s*")
 APPLIC_RX = _rx(r"\b(?:clauses?|sub-?clauses?|sections?|annex|annexes|tables?)\s+[\w.\-]+(?:\s+(?:and|to|-)\s+[\w.\-]+)?\s+of\s+the\s+(?:general|collateral|IEC|ISO|parent|base|master)\b[^.]{0,60}\b(?:appl(?:y|ies)|is\s+(?:replaced|deleted|added|amended|modified))\b|"
                 r"\bexcept\s+as\s+follows\b|\b(?:appl(?:y|ies)\s*,?\s*except\b|applies\s+as\s+(?:modified|amended|supplemented))|\b(?:is|are)\s+(?:replaced|deleted|amended|supplemented|modified)\s+(?:by|with|as\s+follows)\b|"
@@ -205,9 +205,10 @@ def classify_text(text, ctx="", kind="clause", lead_in=""):
     if LISTING_RX.search(full) and not MAND.search(full):
         r = _result("listing", "high", ["contents / index / bibliography line"])
         return r
-    if VERIF_RX.match(full):
+    vm = VERIF_RX.search(full)
+    if vm:
         r = _result("verification", "high", ["'compliance is checked by ...'"])
-        r["audit"] = _audit("verification", full)
+        r["audit"] = _audit("verification", full[vm.start():])
         r["optional_wording"] = bool(re.search(r"\bmay\b|\bcan\b", full[:80], _I))
         return r
     sc = {k: 0.0 for k in CAT}
@@ -318,7 +319,7 @@ def _audit(key, text=""):
         return "desktop" if doc or PROVIDE_RX.search(text) else "both"
     if key == "verification":
         doc = bool(re.search(r"\binspection\s+of\s+(?:the\s+)?[A-Z][A-Z ]*(?:FILE|DOCUMENT|RECORD)|\b(?:documents?|documentation|records?|file|certificates?|reports?|declaration|results?\s+of\s+the)\b", text, _I)) if text else False
-        phys = bool(re.search(r"\b(?:tests?|operation|functional|measure\w*|appl\w+|rubbing|visual|inspection\s+of\s+the\s+(?:equipment|product|probe|device|assembly|transducer))\b", text, _I)) if text else False
+        phys = bool(re.search(r"\b(?:tests?|operation|functional|measure\w*|rubbing|visual|inspection\s+of\s+the\s+(?:equipment|product|probe|device|assembly|transducer))\b", text, _I)) if text else False
         if doc and not phys:
             return "desktop"
         return "physical" if phys and not doc else "both"
