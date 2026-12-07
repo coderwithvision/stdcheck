@@ -17,15 +17,35 @@ async function init(m) {
     try { await py.loadPackage(n); } catch (e) { later.push(n); }
   }
   py.globals.set("later", later);
+  py.globals.set("say", say);
+  // Each library is fetched on its own and retried: a phone's connection drops now and then, and the message then names what failed.
   await py.runPythonAsync(`
-import micropip, sys, types
-await micropip.install(list(later) + ["pdfminer.six", "python-docx", "flask", "pyjwt", "itsdangerous", "charset-normalizer"], keep_going=True)
+import micropip, sys, types, asyncio
+
+async def get(spec, **kw):
+    for attempt in range(5):
+        try:
+            await micropip.install(spec, **kw)
+            return
+        except Exception as e:
+            last = str(e).strip().splitlines()[-1] if str(e).strip() else e.__class__.__name__
+            if attempt == 4:
+                raise RuntimeError("Could not download " + spec + " (" + last + "). Check the internet connection and tap Try again.")
+            say("Download of " + spec + " failed, trying again (" + str(attempt + 2) + " of 5)…")
+            await asyncio.sleep(2 * (attempt + 1))
+
+needed = list(later) + ["pdfminer.six", "python-docx", "flask", "pyjwt", "itsdangerous", "charset-normalizer"]
+for i, spec in enumerate(needed):
+    say("Installing libraries… " + spec + " (" + str(i + 1) + " of " + str(len(needed) + 2) + ")")
+    await get(spec)
+say("Installing libraries… pypdfium2")
 try:
-    await micropip.install("pypdfium2")
+    await get("pypdfium2")
 except Exception:
     for name in ("pypdfium2", "pypdfium2.raw", "pypdfium2._helpers"):     # page pictures come from pdf.js instead (stdcheck/browser_shim.py)
         mod = types.ModuleType(name); mod.__version__ = "0"; sys.modules[name] = mod
-await micropip.install("pdfplumber", deps=False)
+say("Installing libraries… pdfplumber")
+await get("pdfplumber", deps=False)
 `);
   say("Loading StdCheck…");
   const r = await fetch(m.engine);

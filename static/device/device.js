@@ -36,7 +36,14 @@
   worker.onerror = e => setMsg("The engine could not start: " + (e.message || "error"));
   function call(msg, transfer) { return new Promise((ok, bad) => { const id = ++seq; pending.set(id, {ok, bad}); worker.postMessage({...msg, id}, transfer || []); }); }
 
-  const ready = call({type: "init", engine: "/device/engine.zip"}).then(() => { box.remove(); }, e => { setMsg("Could not start: " + e.message); throw e; });
+  const ready = call({type: "init", engine: "/device/engine.zip"}).then(() => { box.remove(); }, e => {
+    const last = String(e.message || e).trim().split("\n").filter(Boolean).pop() || "unknown problem";   // the end of a Python traceback is the cause
+    setMsg("Could not start: " + last);
+    const b = document.createElement("button"); b.textContent = "Try again"; b.style.cssText = "margin-top:12px;padding:8px 18px;font-size:15px";
+    b.onclick = () => location.reload();
+    const m = document.getElementById("devmsg"); if (m) m.after(b);
+    throw e;
+  });
 
   // ---- PDF pages drawn with pdf.js ------------------------------------------------------------------------------------
   async function sha1hex(bytes) { const d = await crypto.subtle.digest("SHA-1", bytes); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join(""); }
