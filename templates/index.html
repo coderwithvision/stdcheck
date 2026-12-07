@@ -865,6 +865,8 @@ function loadScript(src) { return new Promise((ok, bad) => { const s = document.
 const QS = new URLSearchParams(location.search);
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 const APP_LINK = "stdcheck://signin";
+// A page loaded from a server gets its plugins as Capacitor.Plugins.<Name>; registerPlugin exists only in bundled pages.
+const plugin = n => (Capacitor.Plugins && Capacitor.Plugins[n]) || (Capacitor.registerPlugin ? Capacitor.registerPlugin(n) : null);
 const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 async function appSignIn() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -877,7 +879,7 @@ async function appSignIn() {
     $("#loginmsg").textContent = "This installed app is an older build and cannot hand the sign-in to your browser. Install the newest APK once (GitHub > Actions > Android APK), or sign in at the website in your browser.";
     return;
   }
-  try { await Capacitor.registerPlugin("Browser").open({url}); }
+  try { await plugin("Browser").open({url}); }
   catch (e) { $("#loginmsg").textContent = "Could not open the browser: " + (e.message || e); }
 }
 async function finishAppSignIn(link) {
@@ -894,7 +896,7 @@ async function finishAppSignIn(link) {
 }
 async function listenForApp() {
   if (!NATIVE) return;
-  const A = Capacitor.registerPlugin("App");
+  const A = plugin("App");
   A.addListener("appUrlOpen", ev => { if (ev && ev.url && ev.url.startsWith(APP_LINK)) finishAppSignIn(ev.url); });
   try { const l = await A.getLaunchUrl(); if (l && l.url && l.url.startsWith(APP_LINK)) finishAppSignIn(l.url); } catch (e) {}
 }

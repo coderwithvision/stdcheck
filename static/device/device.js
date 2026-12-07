@@ -115,7 +115,8 @@
     const C = window.Capacitor;
     if (C && C.isNativePlatform && C.isNativePlatform()) {
       const b64 = await new Promise((ok, bad) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = bad; fr.readAsDataURL(blob); });
-      const FS = C.registerPlugin("Filesystem"), SH = C.registerPlugin("Share");
+      const pl = n => (C.Plugins && C.Plugins[n]) || (C.registerPlugin ? C.registerPlugin(n) : null);
+      const FS = pl("Filesystem"), SH = pl("Share");
       const w = await FS.writeFile({path: name, data: b64, directory: "CACHE"});
       await SH.share({title: name, url: w.uri, dialogTitle: "Save or send " + name});
       return;
