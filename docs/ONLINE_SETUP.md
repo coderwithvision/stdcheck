@@ -59,6 +59,9 @@ Hugging Face was the first choice but its Docker Spaces now need the paid PRO pl
 * Each person has a project space of their own; testers never see your projects.
 * The tester opens the same `onrender.com` address, or installs the same APK. The APK loads the on-device page (`/device`). The server shows it only to a signed-in, allowed person: an
   unsigned visitor is sent to the sign-in page and returned to `/device` after signing in. The data itself stays on the phone.
+  Google does not allow its sign-in inside an app's web view, so in the APK **Sign in** opens the phone's own default browser; after you sign in
+  there, press **Open the StdCheck app** (it also tries by itself) and the app continues signed in. Rebuild the APK once after this change
+  (GitHub -> Actions -> Android APK -> Run workflow), because the app needs the return link and two small plugins.
 * If a tester sees "Access blocked" from Google before reaching the app, the Google sign-in screen of the Firebase project is in *Testing* mode:
   Google Cloud console -> Google Auth platform -> Audience -> add the address under *Test users* (or publish the screen), once.
 

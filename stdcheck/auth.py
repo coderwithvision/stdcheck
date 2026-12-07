@@ -14,6 +14,8 @@ Environment
   FIREBASE_WEB_CONFIG   JSON of the Firebase *web* config (public identifiers); default: firebase-web-config.json
   SESSION_HOURS         how long a sign-in lasts (default 12)
 """
+import base64
+import hashlib
 import json
 import os
 import secrets
@@ -150,4 +152,45 @@ def read_cookie(value):
         return None
     if not access.is_allowed(d.get("email", "")):
         return None
+    return {"uid": d["uid"], "email": d["email"]}
+
+
+# ---- hand-off from the phone's browser to the installed app --------------------------------------------------------------
+# Google refuses to show its sign-in inside an app's web view, so the app opens the sign-in page in the phone's own browser.
+# After signing in there, the browser gets a short-lived one-time code and returns to the app with it.  The app made a random
+# secret ("verifier") before leaving and sends it back with the code, so a code picked up by another app is useless.
+APP_CODE_SECONDS = 120
+_used_codes = {}
+
+
+def _code_serializer():
+    return URLSafeTimedSerializer(os.environ.get("SECRET_KEY") or _fallback_secret, salt="stdcheck-app-code")
+
+
+def challenge_of(verifier):
+    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+
+
+def make_app_code(user, challenge):
+    if not isinstance(challenge, str) or not 20 <= len(challenge) <= 64:
+        raise AuthError("The app did not send a valid sign-in request. Start again from the app.")
+    return _code_serializer().dumps({"uid": user["uid"], "email": user["email"], "c": challenge})
+
+
+def redeem_app_code(code, verifier):
+    """The user a one-time code was made for, if the app's verifier matches; each code works once, for two minutes."""
+    try:
+        d = _code_serializer().loads(code or "", max_age=APP_CODE_SECONDS)
+    except BadSignature:
+        raise AuthError("This sign-in link has expired. Start again from the app.")
+    now = time.time()
+    for k in [k for k, t in _used_codes.items() if now - t > 2 * APP_CODE_SECONDS]:
+        _used_codes.pop(k, None)
+    if code in _used_codes:
+        raise AuthError("This sign-in link was already used. Start again from the app.")
+    if not isinstance(verifier, str) or not secrets.compare_digest(challenge_of(verifier), d.get("c", "")):
+        raise AuthError("This sign-in link was not made for this app. Start again from the app.")
+    if not access.is_allowed(d.get("email", "")):
+        raise AuthError("This Google account is not allowed to use this app. Ask the owner to add your e-mail address.")
+    _used_codes[code] = now
     return {"uid": d["uid"], "email": d["email"]}

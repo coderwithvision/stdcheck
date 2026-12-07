@@ -861,11 +861,55 @@ async function cloudStatus() {
 setInterval(() => { if (document.visibilityState === "visible") cloudStatus(); }, 15000);
 function showLogin(msg) { $("#login").style.display = "flex"; $("#loginmsg").textContent = msg || ""; }
 function loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("Could not load " + src)); document.head.appendChild(s); }); }
+// ---- the installed app (Android/iOS) cannot show Google's sign-in inside its web view: it signs in through the phone's own browser ----
+const QS = new URLSearchParams(location.search);
+const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
+const APP_LINK = "stdcheck://signin";
+const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function appSignIn() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  try { localStorage.setItem("stdcheck_verifier", verifier); } catch (e) {}
+  const url = location.origin + "/?app=1&c=" + challenge;
+  $("#loginmsg").textContent = "Opening your browser to sign in…";
+  try { await Capacitor.registerPlugin("Browser").open({url}); }
+  catch (e) { window.open(url, "_blank"); }
+}
+async function finishAppSignIn(link) {
+  let code = "";
+  try { code = new URL(link).searchParams.get("code") || ""; } catch (e) {}
+  if (!code) return;
+  let verifier = ""; try { verifier = localStorage.getItem("stdcheck_verifier") || ""; } catch (e) {}
+  showLogin("Finishing sign-in…");
+  const r = await fetch("/api/app-exchange", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({code, verifier})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { showLogin(j.error || "Sign-in failed. Try again."); return; }
+  try { localStorage.removeItem("stdcheck_verifier"); } catch (e) {}
+  location.replace("/device");
+}
+async function listenForApp() {
+  if (!NATIVE) return;
+  const A = Capacitor.registerPlugin("App");
+  A.addListener("appUrlOpen", ev => { if (ev && ev.url && ev.url.startsWith(APP_LINK)) finishAppSignIn(ev.url); });
+  try { const l = await A.getLaunchUrl(); if (l && l.url && l.url.startsWith(APP_LINK)) finishAppSignIn(l.url); } catch (e) {}
+}
+// In the phone's browser, after signing in with ?app=1: get a one-time code and go back to the app.
+async function handBackToApp() {
+  const r = await fetch("/api/app-code", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({challenge: QS.get("c")})});
+  const j = await r.json().catch(() => ({}));
+  const box = $("#login"); box.style.display = "flex";
+  if (!r.ok) { $("#loginmsg").textContent = j.error || "Could not prepare the return to the app."; return; }
+  const link = APP_LINK + "?code=" + encodeURIComponent(j.code);
+  $("#gsignin").style.display = "none"; $("#loginmsg").style.color = "#1f2937";
+  $("#loginmsg").innerHTML = 'Signed in. <a id="backtoapp" href="' + link + '" style="display:inline-block;margin-top:10px;padding:10px 18px;background:#1f4e8c;color:#fff;border-radius:6px;text-decoration:none">Open the StdCheck app</a><br><small>Tap the button if the app does not open by itself.</small>';
+  location.href = link;
+}
 async function startSession(user) {
   const token = await user.getIdToken(true);
   const r = await fetch("/api/session", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({token})});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { await firebase.auth().signOut(); showLogin(j.error || "Sign-in failed."); return; }
+  if (QS.get("app") === "1" && QS.get("c") && !NATIVE) { handBackToApp(); return; }
   $("#login").style.display = "none"; $("#who").textContent = j.user.email; $("#signout").style.display = ""; $("#accessbtn").style.display = j.user.owner ? "" : "none";
   if (new URLSearchParams(location.search).get("next") === "device") { location.replace("/device"); return; }
   loadProjects(); cloudStatus();
@@ -884,8 +928,10 @@ async function boot() {
   const auth = firebase.auth();
   let started = false;
   auth.onAuthStateChanged(u => { if (u && !started) { started = true; startSession(u).finally(() => { started = false; }); } });
+  listenForApp();
   $("#gsignin").onclick = async () => {
     $("#loginmsg").textContent = "";
+    if (NATIVE) { await appSignIn(); return; }
     const prov = new firebase.auth.GoogleAuthProvider();
     try { await auth.signInWithPopup(prov); }
     catch (e) {

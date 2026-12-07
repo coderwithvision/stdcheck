@@ -26,7 +26,7 @@ MONTH_NAMES = ["", "January", "February", "March", "April", "May", "June", "July
 
 
 # ---- sign-in (online version; off when FIREBASE_PROJECT_ID is not set) -----------------------------------------------
-_OPEN = ("/api/version", "/api/config", "/api/session")
+_OPEN = ("/api/version", "/api/config", "/api/session", "/api/app-exchange")
 
 
 @app.before_request
@@ -190,9 +190,35 @@ def api_session():
         user = auth.verify_id_token((request.get_json(silent=True) or {}).get("token", ""))
     except auth.AuthError as e:
         return jsonify(error=str(e)), 401
+    return _signed_in(user, secure)
+
+
+def _signed_in(user, secure):
     resp = make_response(jsonify(ok=True, user=_user_json(user)))
     resp.set_cookie(auth.COOKIE, auth.make_cookie(user), max_age=auth.session_seconds(), httponly=True, samesite="Lax", secure=secure)
     return resp
+
+
+@app.route("/api/app-code", methods=["POST"])
+def api_app_code():
+    """Signed in in the phone's browser: a one-time code for the installed app (see auth.make_app_code)."""
+    try:
+        return jsonify(code=auth.make_app_code(g.user, (request.get_json(silent=True) or {}).get("challenge")))
+    except auth.AuthError as e:
+        return jsonify(error=str(e)), 400
+
+
+@app.route("/api/app-exchange", methods=["POST"])
+def api_app_exchange():
+    """The installed app hands the code back with its verifier and receives its own session."""
+    if not auth.enabled():
+        return jsonify(error="Sign-in is not switched on for this server."), 400
+    d = request.get_json(silent=True) or {}
+    try:
+        user = auth.redeem_app_code(d.get("code"), d.get("verifier"))
+    except auth.AuthError as e:
+        return jsonify(error=str(e)), 401
+    return _signed_in(user, request.is_secure or request.headers.get("X-Forwarded-Proto", "") == "https")
 
 
 def _pid(pid):

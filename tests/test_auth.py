@@ -111,3 +111,34 @@ def test_on_device_page_and_engine_need_sign_in(on):
     assert c.get("/device/engine.zip").status_code == 401
     c.post("/api/session", json={"token": token()})
     assert c.get("/device").status_code == 200 and c.get("/device/engine.zip").status_code == 200
+
+
+# ---- the installed app signs in through the phone's browser -------------------------------------------------------------
+def test_app_handoff_code_works_once_with_the_right_verifier(on):
+    b = client()
+    b.post("/api/session", json={"token": token()})
+    verifier = "v" * 43
+    code = b.post("/api/app-code", json={"challenge": auth.challenge_of(verifier)}).get_json()["code"]
+    app_c = client()                                           # the installed app: no cookie yet
+    assert app_c.get("/api/projects").status_code == 401
+    assert client().post("/api/app-exchange", json={"code": code, "verifier": "w" * 43}).status_code == 401      # another app with the code only
+    r = app_c.post("/api/app-exchange", json={"code": code, "verifier": verifier}, headers={"X-Forwarded-Proto": "https"})
+    assert r.status_code == 200 and "HttpOnly" in r.headers["Set-Cookie"]
+    assert app_c.get("/api/projects").status_code == 200
+    assert client().post("/api/app-exchange", json={"code": code, "verifier": verifier}).status_code == 401      # a code works once
+
+
+def test_app_code_needs_a_signed_in_browser_and_expires(on, monkeypatch):
+    assert client().post("/api/app-code", json={"challenge": "x" * 43}).status_code == 401
+    b = client(); b.post("/api/session", json={"token": token()})
+    assert b.post("/api/app-code", json={"challenge": "short"}).status_code == 400
+    code = b.post("/api/app-code", json={"challenge": auth.challenge_of("v" * 43)}).get_json()["code"]
+    monkeypatch.setattr(auth, "APP_CODE_SECONDS", -1)
+    assert client().post("/api/app-exchange", json={"code": code, "verifier": "v" * 43}).status_code == 401
+
+
+def test_a_removed_address_cannot_redeem_a_code(on, monkeypatch):
+    b = client(); b.post("/api/session", json={"token": token()})
+    code = b.post("/api/app-code", json={"challenge": auth.challenge_of("v" * 43)}).get_json()["code"]
+    monkeypatch.setenv("ALLOWED_EMAILS", "other@example.com")
+    assert client().post("/api/app-exchange", json={"code": code, "verifier": "v" * 43}).status_code == 401

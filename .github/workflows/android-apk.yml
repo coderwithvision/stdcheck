@@ -54,6 +54,10 @@ jobs:
       - name: Create the Android project
         run: npx cap add android
 
+      # Lets the phone's browser hand a finished Google sign-in back to the app (stdcheck://signin?code=...).
+      - name: Let the app receive the sign-in link
+        run: python mobile/add_signin_link.py android/app/src/main/AndroidManifest.xml
+
       - name: App icon
         run: |
           pip install pillow
