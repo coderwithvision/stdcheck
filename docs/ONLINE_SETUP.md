@@ -57,8 +57,8 @@ Hugging Face was the first choice but its Docker Spaces now need the paid PRO pl
 * **Add a tester:** sign in, press **Access** (top bar), type the tester's Google e-mail, press **Add**. They can sign in at once. **Remove** takes access away within about a minute.
   Only owners see the Access button. Testers are stored in Firestore (`stdcheck_access`, one small document each) and survive restarts.
 * Each person has a project space of their own; testers never see your projects.
-* The tester opens the same `onrender.com` address, or installs the same APK. The APK loads the on-device page (`/device`), which holds no
-  data and has no sign-in; the server serves it to anyone who has the link (see "Cost").
+* The tester opens the same `onrender.com` address, or installs the same APK. The APK loads the on-device page (`/device`). The server shows it only to a signed-in, allowed person: an
+  unsigned visitor is sent to the sign-in page and returned to `/device` after signing in. The data itself stays on the phone.
 * If a tester sees "Access blocked" from Google before reaching the app, the Google sign-in screen of the Firebase project is in *Testing* mode:
   Google Cloud console -> Google Auth platform -> Audience -> add the address under *Test users* (or publish the screen), once.
 

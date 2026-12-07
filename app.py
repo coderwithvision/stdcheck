@@ -7,7 +7,7 @@ import re
 import secrets
 
 from stdcheck import EXTRACT_REV, __version__
-from flask import Flask, abort, g, jsonify, make_response, render_template, request, send_file
+from flask import Flask, abort, g, jsonify, make_response, redirect, render_template, request, send_file
 from werkzeug.utils import secure_filename
 
 from stdcheck import browser_shim
@@ -26,7 +26,7 @@ MONTH_NAMES = ["", "January", "February", "March", "April", "May", "June", "July
 
 
 # ---- sign-in (online version; off when FIREBASE_PROJECT_ID is not set) -----------------------------------------------
-_OPEN = ("/api/version", "/api/config", "/api/session", "/device", "/device/engine.zip")   # /device: the on-device app; it holds no data, the data stays on the device
+_OPEN = ("/api/version", "/api/config", "/api/session")
 
 
 @app.before_request
@@ -42,6 +42,8 @@ def _require_sign_in():
         return None
     if request.path == "/" or request.path.startswith("/static/") or request.path in _OPEN:
         return None
+    if request.path == "/device":      # the on-device app needs a signed-in visitor too: send them to the sign-in page, which returns here
+        return redirect("/?next=device")
     return jsonify(error="Please sign in.", auth=True), 401
 
 

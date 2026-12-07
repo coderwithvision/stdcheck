@@ -867,6 +867,7 @@ async function startSession(user) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { await firebase.auth().signOut(); showLogin(j.error || "Sign-in failed."); return; }
   $("#login").style.display = "none"; $("#who").textContent = j.user.email; $("#signout").style.display = ""; $("#accessbtn").style.display = j.user.owner ? "" : "none";
+  if (new URLSearchParams(location.search).get("next") === "device") { location.replace("/device"); return; }
   loadProjects(); cloudStatus();
 }
 async function boot() {

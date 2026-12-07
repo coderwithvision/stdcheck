@@ -102,3 +102,12 @@ def test_open_mode_for_local_use(monkeypatch):
     c = client()
     assert c.get("/api/config").get_json() == {"auth": False}
     assert c.get("/api/projects").status_code == 200
+
+
+def test_on_device_page_and_engine_need_sign_in(on):
+    c = client()
+    r = c.get("/device")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/?next=device")
+    assert c.get("/device/engine.zip").status_code == 401
+    c.post("/api/session", json={"token": token()})
+    assert c.get("/device").status_code == 200 and c.get("/device/engine.zip").status_code == 200
