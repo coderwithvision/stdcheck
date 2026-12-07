@@ -72,3 +72,18 @@ Nothing here costs money while you stay inside the free allowances: Render free 
 and GitHub's free Actions minutes. What grows with testers is **memory** (a second person reading a large standard at the same time can
 restart the 512 MB service), Firestore **storage** (each project is a few MB) and writes. Adding testers needs no payment method. The
 access list adds one Firestore read a minute at most. Money starts only if you switch Render to a paid instance or Firebase to Blaze.
+
+
+## Installing the APK once, and never again
+
+The app opens the live pages, so every change to the screens, the engine or the server reaches the phone as soon as Render has redeployed:
+**no new APK is needed.** A new APK is needed only when the phone's own wrapper changes (a new plugin, a permission, the icon or name).
+
+For such a rare build to install *over* the old app, every build must be signed with the same key:
+
+1. Make the key once (a ready one is given in the chat), and save it as a repository secret named `DEBUG_KEYSTORE_B64`
+   (GitHub -> Settings -> Secrets and variables -> Actions -> New repository secret; value = the base64 text).
+2. Uninstall the old app **once**, install the next build. After that each build installs as an update and keeps your sign-in and projects.
+
+Keep the key safe: if it is lost, the next build must be installed after uninstalling the app (projects kept in the cloud come back).
+Before the app goes public, replace this debug key with a proper release key.
