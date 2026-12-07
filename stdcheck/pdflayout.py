@@ -220,6 +220,11 @@ def _absorb_scripts(lines):
 
 
 # =============================================================================== gutter / segments
+# a gap between two text columns is at least this wide (points); the gap of one word space (about 3 pt) that happens to fall at
+# the same x on several lines of a single-column page - lines cut into text chunks by the PDF producer - is not a gutter
+MIN_GUTTER = 8
+
+
 def _find_strip(lines, width, prior=None, loose=False):
     """x-range of the gutter between two text columns, or None for a single-column page."""
     spans = []
@@ -285,7 +290,7 @@ def _find_strip(lines, width, prior=None, loose=False):
         return max(runs, key=lambda r: (len(r), -abs((r[0] + r[-1]) / 2 - width / 2)))
 
     run = runs_at(0.92)
-    if run is not None and len(run) >= 4:
+    if run is not None and len(run) >= MIN_GUTTER:
         return (run[0], run[-1])
     if not loose:
         return None

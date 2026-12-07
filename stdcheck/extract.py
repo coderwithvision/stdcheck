@@ -318,7 +318,14 @@ def _from_pdf(path, assets_dir, prefix="doc", loose_images=False, max_pages=None
     com = _drop_committee(pages)
     if com:
         warnings.append(f"The committee composition list on page(s) {_ranges([i + 1 for i in com])} was left out.")
-    two_col = sorted({e.flow[0] + 1 for els in pages for e in els if isinstance(e, Seg) and e.side in ("L", "R")})
+    # a page is two-column when many lines of running text stand in two columns; the one or two left-overs next to a full-width
+    # table (its column gap looks like a gutter) do not make it so
+    side_count = {}
+    for els in pages:
+        for e in els:
+            if isinstance(e, Seg) and e.side in ("L", "R"):
+                side_count[e.flow[0] + 1] = side_count.get(e.flow[0] + 1, 0) + 1
+    two_col = sorted(pg for pg, n in side_count.items() if n >= 8)
     if two_col:
         warnings.append(f"Two-column layout detected on page(s) {_ranges(two_col)}; columns were read left column first, then right.")
 

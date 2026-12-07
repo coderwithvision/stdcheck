@@ -338,3 +338,27 @@ def test_identity_is_found_inside_running_text_too(tmp_path):
             _rep(tmp_path, "rep.txt", "TEST REPORT\nModel: Zeta 9000 transducer\nSurface temperature: 41 C\n")]
     _, findings = re_.evaluate(doc, classify.classify_doc(doc), objectify.objectify_doc(doc), reps)
     assert any(f["kind"] == "identity" for f in findings)
+
+
+def test_values_for_named_different_specimens_are_not_a_conflict(tmp_path):
+    doc = mini_doc("The wire diameter shall be 2.0 mm ± 0.2 mm.")
+    reps = [_rep(tmp_path, "a.txt", "| Specimen | Wire diameter |\n| Sample 1 | 2.1 mm |\n"),
+            _rep(tmp_path, "b.txt", "Sample 2 wire diameter: 1.9 mm.\n")]
+    _, findings = re_.evaluate(doc, classify.classify_doc(doc), objectify.objectify_doc(doc), reps)
+    assert not any(f["kind"] == "conflict" for f in findings)
+
+
+def test_the_same_parameter_with_different_values_and_no_specimen_named_is_a_contradiction(tmp_path):
+    doc = mini_doc("The wire diameter shall be 2.0 mm ± 0.2 mm.")
+    reps = [_rep(tmp_path, "a.txt", "Wire diameter: 2.1 mm.\n"), _rep(tmp_path, "b.txt", "Wire diameter: 1.9 mm.\n")]
+    res, findings = re_.evaluate(doc, classify.classify_doc(doc), objectify.objectify_doc(doc), reps)
+    c = [f for f in findings if f["kind"] == "conflict"]
+    assert c and "Neither place names a specimen" in c[0]["text"] and "ignore" not in c[0]["text"]
+    assert res["u1"]["compliance"] == "not-complies"
+
+
+def test_only_one_place_naming_the_specimen_is_still_a_contradiction(tmp_path):
+    doc = mini_doc("The wire diameter shall be 2.0 mm ± 0.2 mm.")
+    reps = [_rep(tmp_path, "a.txt", "Sample 1 wire diameter: 2.1 mm.\n"), _rep(tmp_path, "b.txt", "Wire diameter: 1.9 mm.\n")]
+    _, findings = re_.evaluate(doc, classify.classify_doc(doc), objectify.objectify_doc(doc), reps)
+    assert any("cannot be told apart" in f["text"] for f in findings)

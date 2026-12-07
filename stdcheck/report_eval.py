@@ -669,6 +669,18 @@ def _identity_findings(pools):
     return out
 
 
+_SPEC_ID = re.compile(r"\b(?:sample|specimen|test\s*piece|piece|unit|serial\s*(?:no\.?|number)?|s/n|lot|batch|coil|coupon|item|device|probe|transducer|prototype|cube|bar|wire)\s*(?:no\.?|number|#|id)?\s*[:\-]?\s*([A-Z]?\d[\w\-/]*|[A-Z]\b)", re.I)
+
+
+def specimen_of(fact):
+    """Identification of the specimen a reported value belongs to ('Sample 2', 'S/N 1234'), from the line or table row it stands in; '' when none is given."""
+    for src in (fact.get("ctx") or "", fact.get("param") or ""):
+        m = _SPEC_ID.search(src)
+        if m:
+            return re.sub(r"\W+", "", m.group(0).lower())
+    return ""
+
+
 def _report_findings(facts):
     """Things that are wrong inside the reports themselves."""
     out = []
@@ -699,6 +711,9 @@ def _report_findings(facts):
             ordered = sorted(vals.values(), key=lambda g: -len(g))
             a, b = ordered[0][0], ordered[1][0]
             if abs(to_base(a["value"], a["unit"])[1] - to_base(b["value"], b["unit"])[1]) > 0.01 * max(abs(to_base(a["value"], a["unit"])[1]), 1e-9):
+                sa, sb = specimen_of(a), specimen_of(b)
+                if sa and sb and sa != sb:
+                    continue                                   # the reports name different specimens: two values are expected, each is checked on its own
                 decl = [g[0] for g in ordered if g[0].get("kind") in ("specification", "declaration")]
                 rep = [g[0] for g in ordered if g[0].get("kind") not in ("specification", "declaration")]
                 if decl and rep:
@@ -707,7 +722,9 @@ def _report_findings(facts):
                     continue
                 out.append({"kind": "conflict", "param": fs[0]["param"],
                             "text": f"'{fs[0]['param']}' is reported as {a['shown']} ({a['file']}, {a['where']}) and as {b['shown']} ({b['file']}, {b['where']}). "
-                                    "If these are different specimens, ignore; otherwise the reports disagree."})
+                                    + ("Neither place names a specimen, so both are taken to describe the same item and the reports contradict each other."
+                                       if not (sa or sb) else
+                                       f"Only one place names a specimen ('{sa or sb}'), so the two cannot be told apart and the reports are taken to contradict each other.")})
         elif len(fam) > 1:
             out.append({"kind": "unit", "param": fs[0]["param"], "text": f"'{fs[0]['param']}' is given in units that cannot be compared: " + ", ".join(sorted({f['unit'] or 'no unit' for f in fs})) + "."})
     for f in facts:
