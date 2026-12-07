@@ -81,6 +81,23 @@
   .cite mark { background:#ffe58f; padding:0 2px; border-radius:2px; } .cite .rl { font-size:11.5px; color:#7f6000; background:#fff4ce; border-radius:4px; padding:0 5px; margin-left:4px; }
   .finding.conflict { border-color:#c00000; background:#fff5f5; } .tbwhy { font-size:11.5px; color:#777; margin-top:2px; } .catpills .pill { cursor:pointer; margin:2px 3px 2px 0; } .catpills .pill.sel { outline:2px solid var(--brand); }
   td.qcol { background:#fff; } td.qcol button.link { font-size:12px; }
+  /* compact reading tables (Evaluation A, B, C): fixed column shares, small type, chips that flow instead of stacking */
+  table.grid.ev { table-layout:fixed; font-size:13px; line-height:1.35; }
+  table.grid.ev th, table.grid.ev td { padding:3px 6px; overflow-wrap:anywhere; }
+  table.grid.ev th { font-weight:500; font-size:12.5px; }
+  table.grid.ev td.rq { overflow-x:auto; }
+  table.grid.ev tr.head td, table.grid.ev tr.ban td { font-weight:500; }
+  table.grid.ev ins { font-weight:400; }
+  table.grid.ev .tag { margin-left:3px; font-size:10.5px; }
+  table.grid.ev td.qcol { padding:2px 5px; font-size:12px; line-height:1.3; }
+  table.grid.ev details > summary { padding:0; } table.grid.ev table.inner { margin:2px 0; }
+  .ev .qchip { display:inline-block; margin:0 3px 3px 0; padding:0 5px; border-radius:4px; font-size:12px; line-height:1.35; font-weight:400; vertical-align:top; }
+  .ev .qchip b { font-weight:500; color:#1f3b73; }
+  .ev .qunc { display:inline-block; margin:0 3px 3px 0; padding:0 5px; font-size:11.5px; }
+  .ev .tb { padding:0 6px; font-size:12px; font-weight:500; border-left-width:3px; line-height:1.4; }
+  .ev .tbalso, .ev .tbwhy { display:inline; font-size:11.5px; margin:0 4px 0 0; line-height:1.3; }
+  .ev .tbrev { margin-left:3px; font-size:11.5px; }
+  .ev .cmp { padding:0 7px; font-size:12px; font-weight:600; } .ev .obs { font-size:12px; } .ev .obs div { margin:1px 0; }
   .qed .arow input { padding:3px 5px; }
   code { background:#eef0f3; padding:1px 4px; border-radius:4px; }
 
@@ -95,6 +112,7 @@
     nav button { flex:0 0 auto; min-width:150px; max-width:210px; }
     .card { padding:12px; overflow-x:auto; }
     table.grid { display:block; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    table.grid.ev { min-width:720px; }
     input[type=text], input[type=number], input[type=file], select { max-width:100%; font-size:16px; }
     button, .dl a { min-height:38px; }
     .scroll { max-height:none; }
@@ -255,6 +273,8 @@ function downloads(stage, q) {
 // ---------- Evaluation A: objectification
 let EA = {stage: null, data: null, doc: null, filter: "all", editing: null};
 function eaStages() { const l = [2]; for (const e of (state.staged || [])) if (e.built) l.push(e.stage); return l; }
+// column shares in percent for the reading tables; 0 = takes what is left
+function evCols(w) { return "<colgroup>" + w.map(x => x ? `<col style="width:${x}%">` : "<col>").join("") + "</colgroup>"; }
 async function renderEvalA() {
   const stages = eaStages();
   if (!stages.includes(EA.stage)) EA.stage = stages[stages.length-1];
@@ -343,11 +363,11 @@ function paintEvalA() {
         (r.type==="table" ? r.versions.map(v => tableHtml(v.content, !!v.deleted_by, v)).join("") : "<i>figure</i>") + `</details>` + tag;
     let q = "";
     if (res) {
-      q = EA.editing === r.uid ? eaEditor(r.uid, res) : eaChips(res) + `<div><button class="link" onclick="eaStartEdit('${r.uid}')">${res.edited ? 'edited · change' : 'edit'}</button></div>`;
+      q = EA.editing === r.uid ? eaEditor(r.uid, res) : eaChips(res) + `<button class="link" onclick="eaStartEdit('${r.uid}')">${res.edited ? 'edited · change' : 'edit'}</button>`;
     }
-    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td>${req}</td><td class="qcol">${q}</td></tr>`;
+    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td class="rq">${req}</td><td class="qcol">${q}</td></tr>`;
   }).join("");
-  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid"><thead><tr><th style="width:60px">Sr. No.</th><th style="width:100px">Clause No.</th><th>Requirement (sentence / table / figure)</th><th style="width:330px">Quantitative parameters</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid ev">${evCols([4, 9, 0, 28])}<thead><tr><th>Sr.</th><th>Clause</th><th>Requirement (sentence / table / figure)</th><th>Quantitative parameters</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 // ---------- Evaluation B: type of sentence
@@ -392,9 +412,9 @@ function ebCell(uid, res) {
   }
   const src = res.source === 'ai' ? ' · AI' : res.edited ? ' · set by hand' : '';
   return `<span class="tb g-${g}" title="${esc((cats[res.category]||{}).help||"")}">${esc(res.label)}</span>${res.review ? '<span class="tbrev">check</span>' : ''}` +
-    (res.also ? `<div class="tbalso">also: ${esc((cats[res.also]||{}).label||res.also)}</div>` : "") +
+    (res.also ? ` <span class="tbalso">also: ${esc((cats[res.also]||{}).label||res.also)}</span>` : "") +
     (res.optional_wording ? `<div class="tbalso">contains optional wording</div>` : "") +
-    `<div class="tbwhy">${esc((res.reasons||[]).join("; "))}${src}</div><div><button class="link" onclick="ebEdit('${uid}')">change</button></div>`;
+    ` <span class="tbwhy" title="${esc((res.reasons||[]).join("; ") + src)}">${res.review ? esc((res.reasons||[]).join("; ")) + esc(src) : (src ? esc(src.replace(/^ · /, "")) : "")}</span><button class="link" onclick="ebEdit('${uid}')">change</button>`;
 }
 function paintEvalB() {
   const d = EB.data, doc = EB.doc, st = EB.stage, stages = eaStages();
@@ -431,9 +451,9 @@ function paintEvalB() {
     else req = `<details><summary><b>${esc(r.label)}${r.versions.length && r.versions[r.versions.length-1].content.caption ? " — " + esc(r.versions[r.versions.length-1].content.caption) : ""}</b></summary>` +
         (r.type==="table" ? r.versions.map(v => tableHtml(v.content, !!v.deleted_by, v)).join("") : "<i>figure</i>") + `</details>` + tag;
     const acol = EB.a ? `<td class="qcol">${eaChips((EB.a.results||{})[r.uid])}</td>` : "";
-    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td>${req}</td>${acol}<td class="qcol">${ebCell(r.uid, res)}</td></tr>`;
+    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td class="rq">${req}</td>${acol}<td class="qcol">${ebCell(r.uid, res)}</td></tr>`;
   }).join("");
-  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid"><thead><tr><th style="width:60px">Sr. No.</th><th style="width:100px">Clause No.</th><th>Requirement (sentence / table / figure)</th>${EB.a ? '<th style="width:260px">Quantitative parameters (Eval A)</th>' : ''}<th style="width:270px">Type of sentence (Eval B)</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid ev">${evCols(EB.a ? [4, 9, 0, 22, 17] : [4, 9, 0, 20])}<thead><tr><th>Sr.</th><th>Clause</th><th>Requirement (sentence / table / figure)</th>${EB.a ? '<th>Quantitative parameters (Eval A)</th>' : ''}<th>Type of sentence (Eval B)</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 // ---------- Evaluation C: test reports
@@ -535,9 +555,9 @@ function paintEvalC() {
     const tcell = t ? `<span class="tb g-${(t.group||"").split(" ")[0]}">${esc(t.label)}</span>` : "";
     const ev = res && res.evidence && res.evidence.length ? `<details><summary style="font-size:12px;color:#666">report lines (${res.evidence.length})</summary>${res.evidence.map(e => `<div class="tbwhy">${esc(e.file)}, ${esc(e.where)}: ${esc(e.text)}</div>`).join("")}</details>` : "";
     const obs = res ? `<div class="obs">${(res.observations||[]).map(o => `<div>${esc(o)}</div>`).join("")}</div>${ev}` : "";
-    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td>${req}</td><td class="qcol">${tcell}</td><td class="qcol">${obs}</td><td class="qcol">${ecCell(r.uid, res)}</td></tr>`;
+    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td class="rq">${req}</td><td class="qcol">${tcell}</td><td class="qcol">${obs}</td><td class="qcol">${ecCell(r.uid, res)}</td></tr>`;
   }).join("");
-  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid"><thead><tr><th style="width:55px">Sr. No.</th><th style="width:90px">Clause No.</th><th>Requirement (sentence / table / figure)</th><th style="width:150px">Type (Eval B)</th><th style="width:330px">Observations</th><th style="width:150px">Compliance</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid ev">${evCols([4, 8, 0, 12, 26, 13])}<thead><tr><th>Sr.</th><th>Clause</th><th>Requirement (sentence / table / figure)</th><th>Type (Eval B)</th><th>Observations</th><th>Compliance</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 // ---------- stage 1
