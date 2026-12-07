@@ -77,8 +77,10 @@
   }
 
   // ---- fetch("/api/...") is answered here ---------------------------------------------------------------------------
+  let timing = "", started = 0;
   async function deviceFetch(url, init) {
     await ready;
+    if (!busy) started = Date.now();
     const method = (init.method || "GET").toUpperCase();
     const headers = {};
     new Headers(init.headers || {}).forEach((v, k) => { headers[k] = v; });
@@ -86,7 +88,9 @@
     busy++; busySince = busy === 1 ? Date.now() : busySince;
     try {
       if (init.body instanceof FormData) {
+        const t0 = Date.now();
         await preparePdfs(init.body);
+        timing = "drawing the page pictures took " + Math.round((Date.now() - t0) / 1000) + " s";
         showToast("Processing on this device…");
         const rq = new Request("http://device.local/", {method: "POST", body: init.body});
         ctype = rq.headers.get("content-type"); body = new Uint8Array(await rq.arrayBuffer());
@@ -94,7 +98,13 @@
       const res = await call({type: "request", method, path: url, ctype, body, headers}, body ? [body.buffer] : []);
       const h = new Headers(); for (const [k, v] of res.headers) h.append(k, v);
       return new Response(res.status === 204 || res.status === 304 ? null : res.body, {status: res.status, headers: h});
-    } finally { busy--; if (!busy) showToast(""); }
+    } finally {
+      busy--;
+      if (!busy) {
+        showToast("");
+        if (timing) { const t = timing + "; whole step " + Math.round((Date.now() - started) / 1000) + " s"; timing = ""; console.log("[timing]", t); showToast(t); setTimeout(() => showToast(""), 12000); }
+      }
+    }
   }
   window.fetch = (input, init = {}) => {
     const url = typeof input === "string" ? input : (input && input.url) || "";
