@@ -143,26 +143,32 @@ def extra_columns(doc):
     if doc.get("typed"):
         cols.append(("typ", "Type of sentence (Evaluation B)"))
     if doc.get("evalc"):
-        cols.append(("obs", "Observations (Evaluation C)"))
+        cols.append(("obs", "Observation (Evaluation C)"))
         cols.append(("cmp", "Compliance (Evaluation C)"))
         cols.append(("equ", "Test equipment: range, least count (Evaluation C)"))
     return cols
 
 
 def evalc_texts(res):
-    """(observations text, compliance text) of one row for the Evaluation C columns."""
+    """(observation text, compliance text) of one row for the Evaluation C columns: the observation is the one-two sentence summary."""
     if not res:
         return "", ""
     if not res.get("evaluated", True):
         return "", "—"
-    obs = "\n".join(res.get("observations") or [])
+    from .report_eval import label_of, summary_of
+    obs = summary_of(res)
     if res.get("source") == "user" or res.get("edited"):
         obs = (obs + "\n" if obs else "") + "(set by hand)"
-    from .report_eval import LABEL
-    return obs, LABEL.get(res.get("compliance"), "To be judged")
+    return obs, label_of(res)
 
 
-CMP_FILL = {"Complies": "C6EFCE", "Not complies": "FFC7CE", "Not applicable": "E7E6E6", "Not provided": "FFEB9C", "To be judged": "DDEBF7"}
+CMP_FILL = {"Complies": "C6EFCE", "Not complies": "FFC7CE", "Not applicable": "E7E6E6", "Not provided": "FFEB9C", "To be judged": "DDEBF7",
+            "Product Specification/Declaration missing": "F8CBAD"}
+
+
+def cmp_fill(text):
+    """Fill colour of a Compliance cell; 'Not provided (Risk Management File)' takes the colour of 'Not provided'."""
+    return CMP_FILL.get(text) or (CMP_FILL["Not provided"] if text.startswith("Not provided") else None)
 
 
 def doc_stages(doc):
@@ -183,7 +189,9 @@ def to_json(doc, path):
         for row in doc["rows"]:
             res = ec.get(row.get("uid"))
             if res:
-                row["test_report_evaluation"] = {k: res.get(k) for k in ("compliance", "observations", "evidence", "source", "edited", "evaluated")}
+                from .report_eval import label_of, summary_of
+                row["test_report_evaluation"] = {k: res.get(k) for k in ("compliance", "observations", "evidence", "source", "edited", "evaluated", "needs", "missing", "ask")}
+                row["test_report_evaluation"].update(compliance_label=label_of(res) if res.get("evaluated", True) else "Not evaluated", observation=summary_of(res))
         doc["test_report_findings"] = doc.pop("evalc_findings", [])
         doc["pending_documents"] = [{k: v for k, v in p_.items() if k != "uids"} for p_ in doc.pop("evalc_pending", [])]
         for row in doc["rows"]:
@@ -255,7 +263,7 @@ def to_xlsx(doc, path, assets_root=None):
     ws.column_dimensions["B"].width = 16
     ws.column_dimensions["C"].width = {0: 110, 1: 90, 2: 80}.get(len(extra), 60)
     for ei, (ek, _) in enumerate(extra):
-        ws.column_dimensions["DEFGH"[ei]].width = {"obj": 40, "typ": 28, "obs": 60, "cmp": 16, "equ": 46}[ek]
+        ws.column_dimensions["DEFGH"[ei]].width = {"obj": 40, "typ": 28, "obs": 60, "cmp": 22, "equ": 46}[ek]
     ws.freeze_panes = ws.cell(hdr_row + 1, 1)
     ws.page_setup.orientation = "landscape"
     ws.page_setup.fitToWidth = 1
@@ -389,8 +397,8 @@ def to_xlsx(doc, path, assets_root=None):
                 lines = [x for x in (ob_t if ek == "obs" else cm_t).split("\n") if x]
             dcell.value = "\n".join(lines) if lines else None
             dcell.font = Font(size=9, bold=(ek in ("typ", "cmp")))
-            if ek == "cmp" and lines and lines[0] in CMP_FILL:
-                dcell.fill = PatternFill("solid", fgColor=CMP_FILL[lines[0]])
+            if ek == "cmp" and lines and cmp_fill(lines[0]):
+                dcell.fill = PatternFill("solid", fgColor=cmp_fill(lines[0]))
             if fill:
                 dcell.fill = fill
             cols.append(dcell)
@@ -416,15 +424,20 @@ def to_xlsx(doc, path, assets_root=None):
 
     if doc.get("evalc_pending"):
         wp = wb.create_sheet("Pending documents")
-        for i, h in enumerate(["Document still needed", "Rows waiting", "Clauses"], start=1):
+        for i, h in enumerate(["Document still needed", "Clause", "To specify / declare", "Requirement that asks for it"], start=1):
             c = wp.cell(1, i, h)
             c.font = Font(bold=True, color="FFFFFF")
             c.fill = PatternFill("solid", fgColor="305496")
-        for i, pd_ in enumerate(doc["evalc_pending"], start=2):
-            wp.cell(i, 1, pd_["label"])
-            wp.cell(i, 2, pd_["count"])
-            wp.cell(i, 3, ", ".join(pd_["clauses"]) + (f" … +{pd_['more']} more" if pd_.get("more") else "")).alignment = Alignment(wrap_text=True, vertical="top")
-        wp.column_dimensions["A"].width, wp.column_dimensions["B"].width, wp.column_dimensions["C"].width = 48, 14, 100
+        rr_ = 2
+        for pd_ in doc["evalc_pending"]:
+            for it in pd_.get("items") or [{"clause": ", ".join(pd_["clauses"]), "parameters": [], "sentence": ""}]:
+                wp.cell(rr_, 1, pd_["label"])
+                wp.cell(rr_, 2, it["clause"])
+                wp.cell(rr_, 3, "; ".join(it.get("parameters") or []))
+                wp.cell(rr_, 4, it.get("sentence", "")).alignment = Alignment(wrap_text=True, vertical="top")
+                rr_ += 1
+        for col, w in zip("ABCD", (44, 18, 40, 110)):
+            wp.column_dimensions[col].width = w
 
     # ---- log sheet
     wl = wb.create_sheet("Amendment log")
@@ -598,8 +611,8 @@ def to_docx(doc, path, assets_root=None):
                     rr_ = cells[ci].paragraphs[0].add_run(txt)
                     rr_.font.size = Pt(8.5 if key == "obs" else 9)
                     rr_.bold = key == "cmp"
-                    if key == "cmp" and txt in CMP_FILL:
-                        _shade_cell(cells[ci], CMP_FILL[txt])
+                    if key == "cmp" and cmp_fill(txt):
+                        _shade_cell(cells[ci], cmp_fill(txt))
         if objd:
             qs = (objd.get(row.get("uid")) or {}).get("quantities", [])
             cells[3].text = ""
@@ -774,7 +787,9 @@ def to_docx(doc, path, assets_root=None):
     if doc.get("evalc_pending"):
         d.add_heading("Documents still needed to evaluate some requirements", level=2)
         for pd_ in doc["evalc_pending"]:
-            d.add_paragraph(f"{pd_['label']} – {pd_['count']} row(s): clause " + ", ".join(pd_["clauses"]) + (f" … +{pd_['more']} more" if pd_.get("more") else ""), style="List Bullet")
+            d.add_paragraph(f"{pd_['label']} – {pd_['count']} row(s)", style="List Bullet")
+            for it in pd_.get("items") or []:
+                d.add_paragraph(f"{it['clause']}" + (f" ({'; '.join(it['parameters'])})" if it.get("parameters") else "") + f": “{it['sentence']}”", style="List Bullet 2")
     if doc.get("insertions"):
         d.add_heading("Referred content inserted", level=2)
         it = d.add_table(rows=1, cols=5)

@@ -1,5 +1,6 @@
 """Evaluation C - test reports against the processed standard."""
 import os
+import re
 import copy
 import pytest
 from helpers import FX, stage1
@@ -51,8 +52,18 @@ def test_value_below_the_limit_and_a_wrong_pass_are_reported(tmp_path):
 
 
 def test_the_grade_in_the_product_description_picks_the_limit(tmp_path):
-    doc, res, _ = run(tmp_path, product="1570 grade steel wire rope")
-    assert row(doc, res, "3.1.2", "table")["compliance"] == "complies"          # 1700 and 1790 MPa both meet the 1570 MPa limit
+    rep = REPORT.replace("| 1770 MPa min |", "| 1570 MPa min |").replace("Tensile strength of wire: 1790 MPa.\n", "")
+    doc, res, _ = run(tmp_path, report=rep, product="1570 grade steel wire rope")
+    assert row(doc, res, "3.1.2", "table")["compliance"] == "complies"          # 1700 MPa meets the 1570 MPa limit
+    doc, res, _ = run(tmp_path, report=rep, product="1770 grade steel wire rope")
+    assert row(doc, res, "3.1.2", "table")["compliance"] == "not-complies"      # ... and not the 1770 MPa limit
+
+
+def test_values_that_both_meet_the_limit_but_disagree_do_not_comply(tmp_path):
+    """Strict: a row cannot comply on evidence that the reports contradict (1700 MPa in the table, 1790 MPa in the text)."""
+    doc, res, findings = run(tmp_path, report=REPORT.replace("| 1770 MPa min |", "| 1570 MPa min |"), product="1570 grade steel wire rope")
+    r = row(doc, res, "3.1.2", "table")
+    assert r["compliance"] == "not-complies" and r["observations"][0].startswith("Incoherent evidence")
 
 
 def test_reports_that_disagree_are_flagged(tmp_path):
@@ -148,7 +159,7 @@ def test_api_flow_and_export(tmp_path):
     f.write_bytes(x.data)
     wb = openpyxl.load_workbook(f)
     head = next(r_ for r_ in wb.active.iter_rows(values_only=True) if r_ and r_[0] == "Sr. No.")
-    assert [h for h in head if h][3:] == ["Quantitative parameters (Evaluation A)", "Type of sentence (Evaluation B)", "Observations (Evaluation C)", "Compliance (Evaluation C)", "Test equipment: range, least count (Evaluation C)"]
+    assert [h for h in head if h][3:] == ["Quantitative parameters (Evaluation A)", "Type of sentence (Evaluation B)", "Observation (Evaluation C)", "Compliance (Evaluation C)", "Test equipment: range, least count (Evaluation C)"]
     assert "Report findings" in wb.sheetnames
     assert c.get(f"/api/p/{pid}/export/2/docx?eval=c").status_code == 200
     j = c.get(f"/api/p/{pid}/export/2/json?eval=c").get_json()
@@ -200,7 +211,7 @@ def test_requirement_naming_a_document_waits_for_it_and_is_listed_as_pending(tmp
     doc = mini_doc("Compliance is checked by inspection of the RISK MANAGEMENT FILE.", "Output limits shall be declared in the ACCOMPANYING DOCUMENTS.")
     rep = {"id": "R1", "filename": "rep.txt", "kind": "test_report", "blocks": blocks_of(tmp_path, "rep.txt", "Test report. Everything passed.\n")}
     res, _ = run_mini(doc, [rep])
-    assert res["u1"]["compliance"] == "not provided" and res["u1"]["missing"] == ["risk_management_file"] and "Risk Management File" in res["u1"]["observations"][0]
+    assert res["u1"]["compliance"] == "not provided doc" and res["u1"]["missing"] == ["risk_management_file"] and re_.label_of(res["u1"]) == "Not provided (Risk Management File)" and "Risk Management File" in res["u1"]["observations"][0]
     pend = re_.pending_documents(doc, res)
     assert {p["kind"] for p in pend} == {"risk_management_file", "accompanying_documents"} and all(p["count"] == 1 for p in pend)
 
@@ -240,3 +251,90 @@ def test_api_documents_are_uploaded_with_a_kind_and_the_page_keeps_its_results(t
     spec.write_text("Product specification: 1770 grade steel wire rope, nominal diameter 2.0 mm.\n")
     r2 = c.post(f"/api/p/{pid}/evalc/reports?stage=2", data={"files": open(spec, "rb"), "kind": "specification"}, content_type="multipart/form-data").get_json()
     assert r2["done"] and [x["kind"] for x in r2["reports"]] == ["test_report", "specification"]       # results are still there after an upload
+
+
+# ----------------------------------------------------------------------------- final evaluation: strict, two output columns
+def _rep(tmp_path, name, text, kind="test_report", rid="R"):
+    return {"id": rid + name, "filename": name, "kind": kind, "blocks": blocks_of(tmp_path, name, text)}
+
+
+def test_declaration_missing_asks_for_the_exact_parameter_and_the_sentence(tmp_path):
+    doc = mini_doc("The maximum surface temperature specified by the MANUFACTURER shall not exceed 43 °C.")
+    res, _ = run_mini(doc, [_rep(tmp_path, "rep.txt", "Test report. Nothing else.\n")])
+    r = res["u1"]
+    assert r["compliance"] == "spec-missing" and re_.label_of(r) == "Product Specification/Declaration missing"
+    assert r["ask"]["sentence"].startswith("The maximum surface temperature") and r["ask"]["parameters"]
+    pend = re_.pending_documents(doc, res)
+    assert pend[0]["kind"] == "specification" and pend[0]["items"][0]["sentence"] == r["ask"]["sentence"] and pend[0]["items"][0]["parameters"]
+
+
+def test_parameter_phrase_is_taken_from_the_wording_when_there_is_no_number():
+    assert re_.ask_parameters("The ingress protection class specified by the MANUFACTURER shall be marked.") == ["ingress protection class"]
+    assert re_.ask_parameters("The MANUFACTURER shall declare the maximum output of the transducer.") == ["maximum output of the transducer"]
+    assert re_.ask_parameters("Output limits shall be declared.") == ["Output limits"]
+
+
+def test_supplied_specification_that_is_silent_gives_not_provided_with_its_name(tmp_path):
+    doc = mini_doc("The maximum surface temperature specified by the MANUFACTURER shall not exceed 43 °C.")
+    res, _ = run_mini(doc, [_rep(tmp_path, "rep.txt", "Test report.\n"), _rep(tmp_path, "spec.txt", "Product specification: colour grey.\n", kind="specification")])
+    r = res["u1"]
+    assert r["compliance"] == "not provided doc" and re_.label_of(r) == "Not provided (Product specification)" and "does not mention" in r["observations"][0]
+    assert re_.pending_documents(doc, res) == []                        # nothing is waiting for the user: the document was supplied
+
+
+def test_declared_value_that_differs_from_the_tested_one_is_a_finding_and_fails_the_row(tmp_path):
+    doc = mini_doc("The rated output voltage shall be 12 V ± 1 V.")
+    reps = [_rep(tmp_path, "rep.txt", "Rated output voltage: 11.5 V.\n"), _rep(tmp_path, "decl.txt", "Rated output voltage: 24 V.\n", kind="declaration")]
+    typed = classify.classify_doc(doc)
+    res, findings = re_.evaluate(doc, typed, objectify.objectify_doc(doc), reps)
+    assert any(f["kind"] == "declared" and "declaration" in f["text"] for f in findings)
+    assert res["u1"]["compliance"] == "not-complies"                       # the declared 24 V fails the 12 V ± 1 V requirement as well
+
+
+def test_different_product_identity_in_two_documents_is_a_finding(tmp_path):
+    doc = mini_doc("The product shall be marked.")
+    reps = [_rep(tmp_path, "a.txt", "Model: UX-200 transducer\nTested ok.\n"), _rep(tmp_path, "b.txt", "Model: Zeta Probe 9000\nTested ok.\n")]
+    typed = classify.classify_doc(doc)
+    _, findings = re_.evaluate(doc, typed, objectify.objectify_doc(doc), reps)
+    assert any(f["kind"] == "identity" and "UX-200" in f["text"] and "Zeta" in f["text"] for f in findings)
+
+
+def test_pass_in_one_report_and_fail_in_another_is_a_finding():
+    facts = [
+        {"role": "result", "value": 10.0, "param": "Leakage current", "unit": "mA", "verdict": "pass", "file": "a.txt", "where": "block 1", "shown": "10 mA", "kind": "test_report"},
+        {"role": "result", "value": 10.0, "param": "Leakage current", "unit": "mA", "verdict": "fail", "file": "b.txt", "where": "block 2", "shown": "10 mA", "kind": "test_report"},
+    ]
+    assert [f["kind"] for f in re_._report_findings(facts)] == ["verdict-conflict"]
+
+
+def test_a_requirement_the_report_records_as_failed_or_passed_without_numbers(tmp_path):
+    doc = mini_doc("The enclosure shall be free from sharp edges.", "The labelling shall be legible.")
+    rep = _rep(tmp_path, "rep.txt", "Enclosure sharp edges inspection: failed, burrs found on the rim.\nLabelling legibility check: satisfactory.\n")
+    res, _ = run_mini(doc, [rep])
+    assert res["u1"]["compliance"] == "not-complies" and "records a failure" in res["u1"]["observations"][0]
+    assert res["u2"]["compliance"] == "complies" and "satisfactory" in res["u2"]["observations"][0]
+
+
+def test_observation_column_is_one_or_two_sentences_with_the_key_facts(tmp_path):
+    doc, res, _ = run(tmp_path)
+    dec = re_.decorate(res)
+    for uid, r in dec.items():
+        if r.get("evaluated", True):
+            assert len(re.findall(r"[.!?…](?:\s|$)", r["summary"])) <= 4 and len(r["summary"]) <= 420
+    t = next(v for v in dec.values() if v["compliance"] == "not-complies" and "Does not meet" in " ".join(v["observations"]))
+    assert "MPa" in t["summary"] and "(rep.txt" in t["summary"]
+
+
+def test_every_compliance_value_has_a_label_and_the_summary_counts_them():
+    for k in re_.ALL_VALUES:
+        assert re_.LABEL[k]
+    c = re_.summarise({"a": {"compliance": "not provided doc", "evaluated": True}, "b": {"compliance": "spec-missing", "evaluated": True}})["counts"]
+    assert c["not provided doc"] == 1 and c["spec-missing"] == 1
+
+
+def test_identity_is_found_inside_running_text_too(tmp_path):
+    doc = mini_doc("The product shall be marked.")
+    reps = [_rep(tmp_path, "spec.txt", "Product specification\nModel: UX-200 transducer\nColour: grey\n", kind="specification"),
+            _rep(tmp_path, "rep.txt", "TEST REPORT\nModel: Zeta 9000 transducer\nSurface temperature: 41 C\n")]
+    _, findings = re_.evaluate(doc, classify.classify_doc(doc), objectify.objectify_doc(doc), reps)
+    assert any(f["kind"] == "identity" for f in findings)

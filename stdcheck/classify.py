@@ -147,7 +147,7 @@ DOC_KINDS = [
     ("risk_management_file", "Risk Management File", _rx(r"risk\s+management\s+(?:file|process|results?|documentation|report)|results\s+of\s+the\s+risk\s+(?:analysis|management)")),
     ("usability_file", "Usability Engineering File", _rx(r"usability\s+engineering\s+file|usability\s+(?:file|validation)")),
     ("technical_file", "Technical File", _rx(r"technical\s+(?:file|documentation)|design\s+(?:file|documentation)")),
-    ("accompanying_documents", "Accompanying Documents (instructions for use / manual)", _rx(r"accompanying\s+documents?|instructions?\s+for\s+use|user\s+manual|operating\s+manual|technical\s+description")),
+    ("accompanying_documents", "Accompanying Documents / Instructions for Use", _rx(r"accompanying\s+documents?|instructions?\s+for\s+use|user\s+manual|operating\s+manual|technical\s+description")),
     ("software_file", "Software documentation", _rx(r"software\s+(?:validation|life[- ]?cycle|documentation|development\s+plan|requirements\s+specification)")),
     ("declaration", "Manufacturer's declaration", _rx(r"manufacturer'?s?\s+declaration|declaration\s+(?:of|from|by)\b|\bdeclar(?:e|ed|es|ing|ation)\b|manufacturer\s+claims?\b")),
     ("specification", "Product specification", _rx(r"specified\s+by\s+the\s+manufacturer|manufacturer'?s?\s+specification|product\s+specification|data\s*sheet|rated\s+(?:voltage|current|power|frequency|load|supply)|intended\s+use\b|stated\s+by\s+the\s+manufacturer")),

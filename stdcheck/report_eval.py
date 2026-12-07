@@ -22,8 +22,22 @@ from difflib import SequenceMatcher
 from . import classify
 from . import objectify as ob
 
-COMPLIANCE = ["complies", "not-complies", "not applicable", "not provided"]
-LABEL = {"complies": "Complies", "not-complies": "Not complies", "not applicable": "Not applicable", "not provided": "Not provided", None: "To be judged"}
+# the values a person may set by hand; "not provided doc" (Not provided (<document>)) is only ever given by the rules
+COMPLIANCE = ["complies", "not-complies", "not applicable", "not provided", "spec-missing"]
+LABEL = {"complies": "Complies", "not-complies": "Not complies", "not applicable": "Not applicable", "not provided": "Not provided",
+         "spec-missing": "Product Specification/Declaration missing", "not provided doc": "Not provided (document)", None: "To be judged"}
+ALL_VALUES = COMPLIANCE + ["not provided doc"]
+# findings in the reports themselves that make the row's evidence unreliable (a row cannot 'comply' on incoherent evidence)
+STRICT_FINDINGS = ("conflict", "declared", "verdict-conflict", "verdict")
+
+
+def label_of(res):
+    """Text of the Compliance column for one result: 'Not provided (Risk Management File)' names the document."""
+    c = res.get("compliance")
+    if c == "not provided doc":
+        names = [classify.DOC_LABEL.get(k, k) for k in (res.get("missing") or res.get("needs") or [])]
+        return "Not provided (" + (", ".join(names) or "document") + ")"
+    return LABEL.get(c, "To be judged")
 
 _STOP = set("""a an and are as at be been by for from has have in is it its of on or shall should may must that the their this to with when where which will
  not no any all each per than then these those such into under over after before between within without value values test tests tested testing result results
@@ -368,6 +382,28 @@ UPLOAD_KINDS = [("test_report", "Test report"), ("specification", "Product speci
                [(k, classify.DOC_LABEL[k]) for k in FILE_KINDS] + [("other", "Other document")]
 
 
+_ASK = [re.compile(r"([A-Za-z][\w\-/ ,()]{3,70}?)\s+(?:specified|declared|stated|claimed)\s+by\s+the\s+manufacturer", re.I),
+        re.compile(r"manufacturer\s+(?:shall\s+)?(?:declare|state|specify|claims?)\s+(?:that\s+)?([^.;:]{5,90})", re.I),
+        re.compile(r"([A-Za-z][\w\-/ ,()]{3,70}?)\s+(?:shall|should|must)\s+be\s+(?:declared|specified|stated)", re.I),
+        re.compile(r"(?:declared|specified|stated)\s+(?:in|on|by)\s+[^,.;]{3,40}[,:]?\s*(?:the\s+)?([^.;]{5,80})", re.I)]
+
+
+def ask_parameters(text, quantities=()):
+    """What exactly the manufacturer is asked to specify or declare: the quantities of the row, else the phrase around 'declared' / 'specified by the manufacturer'."""
+    names = [q.get("name") for q in quantities or [] if q.get("name") and q.get("name") not in ("Value", "Number")]
+    out = list(dict.fromkeys(names))
+    if not out:
+        for rx in _ASK:
+            m = rx.search(text or "")
+            if m:
+                ph = re.sub(r"\s+", " ", m.group(1)).strip(" ,;:-")
+                ph = re.sub(r"^(?:the|a|an|any|all|if|where|for)\s+", "", ph, flags=re.I)
+                if len(ph) > 3:
+                    out.append(ph[:90])
+                    break
+    return out
+
+
 def pending_documents(doc, results):
     """[{kind, label, count, clauses, uids}]: documents that rows ask for and nobody has supplied, most rows first."""
     by = {}
@@ -378,7 +414,13 @@ def pending_documents(doc, results):
     out = []
     for k, uids in by.items():
         clauses = list(dict.fromkeys(rows[u]["clause_no"] for u in uids if u in rows))
-        out.append({"kind": k, "label": classify.DOC_LABEL[k], "count": len(uids), "clauses": clauses[:12], "more": max(0, len(clauses) - 12), "uids": uids})
+        items = []
+        for u in uids:
+            if u not in rows:
+                continue
+            ask = results[u].get("ask") or {}
+            items.append({"uid": u, "clause": rows[u]["clause_no"], "sentence": (ask.get("sentence") or _row_text(rows[u]).strip())[:400], "parameters": ask.get("parameters") or []})
+        out.append({"kind": k, "label": classify.DOC_LABEL[k], "count": len(uids), "clauses": clauses[:12], "more": max(0, len(clauses) - 12), "uids": uids, "items": items})
     return sorted(out, key=lambda d: -d["count"])
 
 
@@ -389,13 +431,16 @@ def evaluate(doc, typed, quant, reports, product="", provider=None, use_ai=False
     pools = []                                             # (kind, facts, lines) of every supplied document
     for rp in reports:
         f, l = report_facts(rp)
-        pools.append((rp.get("kind") or "test_report", f, l))
-        if (rp.get("kind") or "test_report") not in FILE_KINDS:
+        kind = rp.get("kind") or "test_report"
+        for x in f:
+            x["kind"] = kind
+        pools.append((kind, f, l))
+        if kind not in FILE_KINDS:
             facts += f                                     # numerical values are taken from reports, specifications, declarations and the like only
         lines += l
     supplied = {k for k, _, _ in pools}
     ptoks = tokens(product)
-    findings = _report_findings([f for f in facts])
+    findings = _report_findings([f for f in facts]) + _identity_findings([(k, rp["id"], rp["filename"], l) for (k, _, l), rp in zip(pools, reports)])
 
     def pool_for(needs):
         """Facts and lines a row may be judged from: the test reports etc. and, for a row that points to them, the files it asks for."""
@@ -434,11 +479,29 @@ def evaluate(doc, typed, quant, reports, product="", provider=None, use_ai=False
         r_ = _evaluate_row(rowtext, t, qs, ffacts, flines, ptoks, provider if (use_ai and not is_test) else None, product, findings)
         if needs:
             r_["needs"] = needs
-            missing = [k for k in needs if k not in supplied]
-            r_["missing"] = missing
-            if missing and r_["compliance"] in (None, "not provided"):
-                r_["compliance"] = "not provided"
-                r_["observations"] = [f"Needs: {', '.join(classify.DOC_LABEL[k] for k in missing)} - not supplied yet (listed under pending documents)."] + [o for o in r_["observations"] if "Nothing in the test reports" not in o]
+            miss = [k for k in needs if k not in supplied]
+            r_["missing"] = []
+            if r_["compliance"] in (None, "not provided"):
+                spec_miss = [k for k in miss if k in ("specification", "declaration")]
+                shown = ", ".join(classify.DOC_LABEL[k] for k in (spec_miss or miss or needs))
+                if spec_miss:
+                    r_["compliance"] = "spec-missing"
+                    r_["missing"] = miss
+                    r_["ask"] = {"parameters": ask_parameters(rowtext, qs), "sentence": rowtext.strip()[:400], "kinds": spec_miss}
+                    sent = rowtext.strip()
+                    asks = "; ".join(r_["ask"]["parameters"][:3]) or ("what this requirement asks to be specified or declared: \u201c" + (sent[:110].rsplit(" ", 1)[0] + "\u2026" if len(sent) > 110 else sent) + "\u201d")
+                    r_["observations"] = [f"{shown} not supplied: it must state {asks}."]
+                    other = [k for k in miss if k not in spec_miss]
+                    if other:
+                        r_["observations"].append("Also needs: " + ", ".join(classify.DOC_LABEL[k] for k in other) + ".")
+                elif miss:
+                    r_["compliance"] = "not provided doc"
+                    r_["missing"] = miss
+                    r_["observations"] = [f"Needs the {shown}, not supplied yet (see pending documents)."]
+                elif not r_["evidence"] or not any(e["file"] in {rp["filename"] for rp in reports if rp.get("kind") in needs} for e in r_["evidence"]):
+                    r_["compliance"] = "not provided doc"
+                    r_["missing"] = []
+                    r_["observations"] = [f"The supplied {shown} does not mention what this requirement asks for."]
         if is_test and r_["compliance"] == "not provided":
             # product test reports are not yet expected to describe the test process: silence is not a failure
             r_["compliance"] = "not applicable"
@@ -535,7 +598,7 @@ def _evaluate_row(rowtext, t, qs, facts, lines, ptoks, provider, product, findin
         else:
             out["compliance"] = "complies"
             ok = [c for c in out["checks"] if c["status"] == "ok"]
-            out["observations"].insert(0, "Meets the requirement: " + "; ".join(f"{c['why']}" for c in ok[:3]) + ".")
+            out["observations"].insert(0, "Meets the requirement: " + "; ".join(f"{c['why']} ({c['where']})" for c in ok[:3]) + ".")
     elif qs and missing and len(missing) == len(out["checks"]):
         out["compliance"] = "not provided"
         out["observations"].append("The reports contain no value for: " + "; ".join(missing) + ".")
@@ -547,19 +610,62 @@ def _evaluate_row(rowtext, t, qs, facts, lines, ptoks, provider, product, findin
             out["compliance"] = "not provided"
             out["observations"].append("Nothing in the test reports refers to this requirement.")
         else:
-            out["observations"].append(f"The reports mention it ({ev[0]['file']}, {ev[0]['where']}); whether it is met needs a judgement.")
+            vs = [_verdict_word(e["text"]) for e in ev]
+            if "fail" in vs and "pass" in vs:
+                out["compliance"] = "not-complies"
+                out["observations"].append(f"The reports contradict themselves on this: one line says it fails ({ev[vs.index('fail')]['file']}, {ev[vs.index('fail')]['where']}) and another that it passes ({ev[vs.index('pass')]['file']}, {ev[vs.index('pass')]['where']}).")
+            elif "fail" in vs:
+                e0 = ev[vs.index("fail")]
+                out["compliance"] = "not-complies"
+                out["observations"].append(f"The report records a failure ({e0['file']}, {e0['where']}): \u201c{e0['text'][:140]}\u201d.")
+            elif "pass" in vs:
+                e0 = ev[vs.index("pass")]
+                out["compliance"] = "complies"
+                out["observations"].append(f"The report records it as satisfactory ({e0['file']}, {e0['where']}): \u201c{e0['text'][:140]}\u201d.")
+            else:
+                out["observations"].append(f"The reports mention it ({ev[0]['file']}, {ev[0]['where']}); whether it is met needs a judgement.")
+    # strict: a row cannot comply on evidence that the documents themselves contradict
+    inc = [fd for fd in findings if fd["kind"] in STRICT_FINDINGS and any(name_score(q.get("name") or "", fd["param"]) >= 0.6 for q in qs)]
+    if inc and out["compliance"] in ("complies", None):
+        out["compliance"] = "not-complies"
+        out["observations"].insert(0, "Incoherent evidence: " + inc[0]["text"])
     # unresolved rows: the AI, when one is configured
     if provider is not None and hasattr(provider, "evaluate") and (out["compliance"] is None or any(c["status"] == "unit" for c in out["checks"])):
         try:
             ai = provider.evaluate(rowtext, t.get("label", ""), [q.get("display") for q in qs], [e["text"] for e in out["evidence"]], product)
         except Exception:
             ai = None
-        if ai and ai.get("compliance") in COMPLIANCE:
+        if ai and ai.get("compliance") in COMPLIANCE and ai.get("compliance") != "spec-missing":
             out["compliance"] = ai["compliance"]
             out["observations"].append("AI: " + (ai.get("observation") or ""))
             out["source"] = "ai"
     if out["compliance"] is None and not out["observations"]:
         out["observations"].append("To be judged.")
+    return out
+
+
+_IDENT = re.compile(r"(?:^|(?<=[\s.;,]))(model(?:\s*(?:no\.?|number|name))?|type(?:\s*(?:no\.?|designation))?|product(?:\s*name)?|name\s+of\s+(?:the\s+)?(?:product|sample|equipment|device)|sample(?:\s*(?:description|name))?|brand|equipment(?:\s*under\s*test)?|device\s*(?:name|under\s*test)?|catalogue\s*no\.?|part\s*(?:no\.?|number))\s*[:\-\u2013]\s*(.{2,80}?)(?=\s+[A-Z][\w()/ -]{2,40}\s*:|\s*[.;](?:\s|$)|\s*$)", re.I)
+
+
+def _identity_findings(pools):
+    """The same identifying field (model, type, product ...) given differently in different documents of the same product."""
+    seen = {}
+    for kind, rid, fname, lines in pools:
+        for ln in lines:
+            for m in _IDENT.finditer(ln["text"]):
+                key = re.sub(r"\s+", " ", m.group(1).lower())
+                key = re.sub(r"[\s.]*(?:no|number|name|designation)\.?$", "", key).strip() or key
+                seen.setdefault(key, []).append((fname, ln["where"], m.group(2).strip()))
+    out = []
+    for key, items in seen.items():
+        vals = {}
+        for f, w, v in items:
+            vals.setdefault(re.sub(r"[^a-z0-9]+", "", v.lower()), []).append((f, w, v))
+        if len(vals) > 1:
+            ordered = sorted(vals.values(), key=lambda g: -len(g))
+            a, b = ordered[0][0], ordered[1][0]
+            if len(set(tokens(a[2])) & set(tokens(b[2]))) < 0.5 * max(len(set(tokens(a[2]))), len(set(tokens(b[2]))), 1):
+                out.append({"kind": "identity", "param": key, "text": f"The {key} is given as '{a[2]}' ({a[0]}, {a[1]}) and as '{b[2]}' ({b[0]}, {b[1]}): the documents may not be about the same product."})
     return out
 
 
@@ -583,10 +689,22 @@ def _report_findings(facts):
         vals = {}
         for f in fs:
             vals.setdefault(round(to_base(f["value"], f["unit"])[1], 6), []).append(f)
+        verdicts = {f["verdict"] for f in fs if f.get("verdict")}
+        if verdicts == {"pass", "fail"}:
+            fp = next(f for f in fs if f["verdict"] == "pass")
+            ff = next(f for f in fs if f["verdict"] == "fail")
+            out.append({"kind": "verdict-conflict", "param": fs[0]["param"],
+                        "text": f"'{fs[0]['param']}' is marked pass ({fp['file']}, {fp['where']}) and fail ({ff['file']}, {ff['where']}) in the reports."})
         if len(vals) > 1 and len(fam) == 1:
             ordered = sorted(vals.values(), key=lambda g: -len(g))
             a, b = ordered[0][0], ordered[1][0]
             if abs(to_base(a["value"], a["unit"])[1] - to_base(b["value"], b["unit"])[1]) > 0.01 * max(abs(to_base(a["value"], a["unit"])[1]), 1e-9):
+                decl = [g[0] for g in ordered if g[0].get("kind") in ("specification", "declaration")]
+                rep = [g[0] for g in ordered if g[0].get("kind") not in ("specification", "declaration")]
+                if decl and rep:
+                    out.append({"kind": "declared", "param": fs[0]["param"],
+                                "text": f"'{fs[0]['param']}' is {decl[0]['shown']} in the {('specification' if decl[0]['kind'] == 'specification' else 'declaration')} ({decl[0]['file']}, {decl[0]['where']}) but {rep[0]['shown']} in the test report ({rep[0]['file']}, {rep[0]['where']})."})
+                    continue
                 out.append({"kind": "conflict", "param": fs[0]["param"],
                             "text": f"'{fs[0]['param']}' is reported as {a['shown']} ({a['file']}, {a['where']}) and as {b['shown']} ({b['file']}, {b['where']}). "
                                     "If these are different specimens, ignore; otherwise the reports disagree."})
@@ -608,14 +726,50 @@ def _report_findings(facts):
     return uniq
 
 
+_PRIO = {
+    "not-complies": [r"incoheren|inconsisten|contradict|says 'pass'|says 'fail'|marked", r"does not meet|failure|differs|departs|fail"],
+    "complies": [r"^meets|satisfactory|^judged from"],
+    "not provided": [r"no value|nothing in|does not give|not give|missing"],
+    "not provided doc": [r"needs|supplied|does not mention"],
+    "spec-missing": [r"not supplied|must state", r"also needs"],
+    "not applicable": [r"."],
+}
+
+
+def summary_of(res, limit=330):
+    """The Observation column: one or two sentences carrying the essential facts (the full list stays in res['observations'])."""
+    obs = [o.strip() for o in res.get("observations") or [] if o and o.strip()]
+    if not obs:
+        return "To be judged." if res.get("compliance") is None else ""
+    pats = [re.compile(p, re.I) for p in _PRIO.get(res.get("compliance"), [])]
+    ranked = sorted(range(len(obs)), key=lambda i: (next((n for n, rx in enumerate(pats) if rx.search(obs[i])), len(pats)), i))
+    picked = [obs[i] for i in ranked[:2]]
+    picked = [p_ if len(p_) <= 230 else p_[:227].rsplit(" ", 1)[0] + "…" for p_ in picked]
+    out = " ".join(picked)
+    if res.get("compliance") in ("not applicable",) and len(picked) > 1:
+        out = picked[0]
+    return out if len(out) <= limit + 60 else picked[0]
+
+
+def decorate(results):
+    """Adds the text shown in the two output columns: 'label' (Compliance) and 'summary' (Observation) to every result (copy)."""
+    out = {}
+    for uid, r in results.items():
+        r = dict(r)
+        r["label"] = label_of(r) if r.get("evaluated", True) else "Not evaluated"
+        r["summary"] = summary_of(r) if r.get("evaluated", True) else ""
+        out[uid] = r
+    return out
+
+
 def summarise(results):
-    c = {k: 0 for k in COMPLIANCE}
+    c = {k: 0 for k in ALL_VALUES}
     c["to be judged"] = 0
     c["not evaluated"] = 0
     for v in results.values():
         if not v.get("evaluated", True):
             c["not evaluated"] += 1
-        elif v["compliance"] in c:
+        elif v.get("compliance") in c:
             c[v["compliance"]] += 1
         else:
             c["to be judged"] += 1

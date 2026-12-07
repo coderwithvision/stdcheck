@@ -814,7 +814,7 @@ def _evalc_payload(pid, ev=None, stage=None):
                kinds=[{"key": k, "label": l} for k, l in report_eval.UPLOAD_KINDS],
                compliance=[{"key": k, "label": report_eval.LABEL[k]} for k in report_eval.COMPLIANCE])
     if ev:
-        out.update(done=True, pending=_pending_for(pid, stage, ev) if stage else [], equipment=_equipment_for(pid, stage, ev) if stage else (ev.get("equipment") or {}), results=ev["results"], findings=ev.get("findings", []), summary=report_eval.summarise(ev["results"]), ai=ev.get("ai", False))
+        out.update(done=True, pending=_pending_for(pid, stage, ev) if stage else [], equipment=_equipment_for(pid, stage, ev) if stage else (ev.get("equipment") or {}), results=report_eval.decorate(ev["results"]), findings=ev.get("findings", []), summary=report_eval.summarise(ev["results"]), ai=ev.get("ai", False))
     else:
         out["done"] = False
     return out
@@ -933,7 +933,7 @@ def evalc_row(pid, stage, uid):
         ev["results"][uid] = {"compliance": comp, "observations": ([why] if why else []) + [o for o in prev.get("observations", []) if o != why][:3],
                               "evidence": prev.get("evidence", []), "checks": prev.get("checks", []), "source": "user", "edited": True, "evaluated": True}
         store.save_json(pid, f"evalc_stage{stage}.json", ev)
-    return jsonify(ok=True, row=ev["results"].get(uid), summary=report_eval.summarise(ev["results"]))
+    return jsonify(ok=True, row=report_eval.decorate({uid: ev["results"][uid]}).get(uid) if uid in ev["results"] else None, summary=report_eval.summarise(ev["results"]))
 
 
 @app.route("/api/p/<pid>/export/<int:stage>/<fmt>")

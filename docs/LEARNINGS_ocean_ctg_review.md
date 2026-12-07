@@ -131,3 +131,14 @@ label artwork · photographs of the applied part and its construction · list of
   lists the documents that rows still ask for (risk management file, accompanying documents, usability / technical / software file,
   declaration, specification) with the clauses, and the user can add them and evaluate again. A named document is evidence only for
   the rows that name it.
+
+## Final evaluation (Evaluation C output) - decided with the user
+
+- Two output columns only: **Observation** (one or two sentences with the essential facts and the reason, also for "not applicable")
+  and **Compliance**: Complies, Not complies, Not applicable, Not provided, Not provided (<document name>), Product
+  Specification/Declaration missing. "To be judged" remains only as a rare fallback when the rules cannot decide and no AI is set.
+- Strict: values that disagree between reports, pass in one place and fail in another, declared / specified values that differ from
+  the tested ones, a "pass" next to a value that fails its own limit, and a different model / type / product in different documents
+  are findings, and a row cannot "comply" on evidence the documents contradict.
+- When a specification or declaration is asked for, the user is shown the parameter (or the sentence itself) that has to be
+  specified or declared, not just the name of the document.
