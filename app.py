@@ -106,7 +106,9 @@ def lab_page():
 def device_page():
     """The normal screens, with the engine running on this device instead of on the server."""
     html = render_template("index.html")
-    return html.replace("</head>", '<script src="/static/device/device.js"></script></head>', 1)
+    # Where to process is the user's choice, kept on the device: the server (fast, may be left in the background; the default) or this phone.
+    go = '<script>try{if(localStorage.getItem("stdcheck_mode")!=="device"){window.__stdcheckGoServer=true;location.replace("/");}}catch(e){}</script>'
+    return html.replace("</head>", go + '<script src="/static/device/device.js"></script></head>', 1)
 
 
 @app.route("/lab/engine.zip")

@@ -29,3 +29,11 @@ def test_requests_as_raw_bodies(tmp_path):
     assert r.status_code == 200 and not (r.get_json() or {}).get("error")
     x = c.open(f"/api/p/{pid}/export/1/xlsx", method="GET")
     assert x.status_code == 200 and "filename=" in x.headers["Content-Disposition"] and x.get_data()[:2] == b"PK"
+
+
+def test_device_page_goes_to_the_server_unless_this_device_was_chosen():
+    html = appmod.app.test_client().get("/device").get_data(as_text=True)
+    assert 'localStorage.getItem("stdcheck_mode")!=="device"' in html and 'location.replace("/")' in html
+    assert html.index("__stdcheckGoServer") < html.index('<script src="/static/device/device.js">')
+    server = appmod.app.test_client().get("/").get_data(as_text=True)
+    assert 'id="modepill"' in server and "static/device/device.js" not in server.split("</head>")[0]

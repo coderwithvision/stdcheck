@@ -132,6 +132,7 @@
 <header>
   <h1>StdCheck</h1><span>staged processing of standards</span><span id="ver" title="If this does not read 0.6.0 (extraction rev 6), an old copy of the app is running" style="opacity:.7;font-size:12px">v{{ version }}</span><span class="sp"></span>
   <span id="ai" class="pill" style="background:rgba(255,255,255,.2)">{{ 'AI fallback: on' if ai_enabled else 'AI fallback: off (rules only)' }}</span>
+  <a id="modepill" class="pill" href="/device" title="Read the documents on this phone instead of the server (slower, the app must stay open)" style="background:rgba(255,255,255,.2);color:#fff;text-decoration:none;display:none">Processing on the server · switch to this device</a>
   <span id="cloudpill" class="pill" style="background:rgba(255,255,255,.2);display:none"></span>
   <select id="proj"></select><button id="newproj">New project</button><span id="who" style="font-size:12px;opacity:.85"></span><button id="accessbtn" style="display:none">Access</button><button id="signout" style="display:none">Sign out</button>
 </header>
@@ -859,6 +860,9 @@ async function cloudStatus() {
   } catch (e) {}
 }
 setInterval(() => { if (document.visibilityState === "visible") cloudStatus(); }, 15000);
+// "/" is the server version; the same screens can run on this device instead (/device).  The choice is kept on this device.
+(() => { const m = document.getElementById("modepill"); if (!m || window.__device) return;
+  if (!document.querySelector('script[src="/static/device/device.js"]')) { m.style.display = ""; m.onclick = ev => { ev.preventDefault(); try { localStorage.setItem("stdcheck_mode", "device"); } catch (e) {} location.href = "/device"; }; } })();
 function showLogin(msg) { $("#login").style.display = "flex"; $("#loginmsg").textContent = msg || ""; }
 function loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("Could not load " + src)); document.head.appendChild(s); }); }
 // ---- the installed app (Android/iOS) cannot show Google's sign-in inside its web view: it signs in through the phone's own browser ----

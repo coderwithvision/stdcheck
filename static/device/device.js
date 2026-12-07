@@ -2,6 +2,7 @@
    Replaces the server: every fetch("/api/...") from the page is answered by the Python engine running in a worker on this
    device, projects are kept in the device's own storage, and PDF pages are drawn here with pdf.js for the engine. */
 (() => {
+  if (window.__stdcheckGoServer) return;      // the page is being sent to the server version (see /device in app.py)
   const PDFJS = "4.10.38";
   const nativeFetch = window.fetch.bind(window);
   const worker = new Worker("/static/device/worker.js");
@@ -17,7 +18,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     document.body.appendChild(box); document.body.appendChild(toast);
     const h = document.querySelector("header .sp");
-    if (h) { const p = document.createElement("span"); p.textContent = "Processing on this device"; p.style.cssText = "font-size:12px;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.2)"; h.before(p); }
+    if (h) { const p = document.createElement("a"); p.textContent = "Processing on this device · switch to server"; p.href = "/"; p.style.cssText = "font-size:12px;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.2);color:#fff;text-decoration:none"; p.onclick = ev => { ev.preventDefault(); try { localStorage.setItem("stdcheck_mode", "server"); } catch (e) {} location.href = "/"; }; h.before(p); }
   });
   const setMsg = t => { const e = document.getElementById("devmsg"); if (e) e.textContent = t; };
   let toastText = "";
