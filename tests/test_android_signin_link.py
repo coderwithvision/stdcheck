@@ -21,3 +21,10 @@ def test_page_hands_back_to_the_app_and_app_listens():
     assert "stdcheck://signin" in html and "appUrlOpen" in html and "/api/app-exchange" in html and "/api/app-code" in html
     pk = open(os.path.join(here, "package.json")).read()
     assert "@capacitor/browser" in pk and "@capacitor/app" in pk
+
+
+def test_page_uses_an_existing_session_cookie_before_asking_for_google():
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    html = open(os.path.join(here, "templates", "index.html"), encoding="utf-8").read()
+    boot = html[html.index("async function boot()"):]
+    assert boot.index('fetch("/api/session")') < boot.index("firebaseAuth(cfg)") < boot.index("onAuthStateChanged")

@@ -921,22 +921,38 @@ async function startSession(user) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { await firebase.auth().signOut(); showLogin(j.error || "Sign-in failed."); return; }
   if (QS.get("app") === "1" && QS.get("c") && !NATIVE) { handBackToApp(); return; }
-  $("#login").style.display = "none"; $("#who").textContent = j.user.email; $("#signout").style.display = ""; $("#accessbtn").style.display = j.user.owner ? "" : "none";
-  if (new URLSearchParams(location.search).get("next") === "device") { location.replace("/device"); return; }
+  if (QS.get("next") === "device") { $("#login").style.display = "none"; location.replace("/device"); return; }
+  openApp(j.user);
+}
+function openApp(user) {
+  $("#login").style.display = "none"; $("#who").textContent = user.email; $("#signout").style.display = ""; $("#accessbtn").style.display = user.owner ? "" : "none";
   loadProjects(); cloudStatus();
+}
+async function firebaseAuth(cfg) {
+  const V = "10.12.2";
+  await loadScript(`https://www.gstatic.com/firebasejs/${V}/firebase-app-compat.js`);
+  await loadScript(`https://www.gstatic.com/firebasejs/${V}/firebase-auth-compat.js`);
+  if (!firebase.apps.length) firebase.initializeApp(cfg.firebase);
+  return firebase.auth();
 }
 async function boot() {
   let cfg = {auth:false};
   try { cfg = await (await fetch("/api/config")).json(); } catch(e) {}
   if (!cfg.auth) { loadProjects(); cloudStatus(); return; }
-  showLogin("");
+  // Already signed in (a session cookie, e.g. handed over from the phone's browser): no Google step is needed.
   try {
-    const V = "10.12.2";
-    await loadScript(`https://www.gstatic.com/firebasejs/${V}/firebase-app-compat.js`);
-    await loadScript(`https://www.gstatic.com/firebasejs/${V}/firebase-auth-compat.js`);
-  } catch (e) { showLogin("Could not load the sign-in library. Check the internet connection and reload."); return; }
-  firebase.initializeApp(cfg.firebase);
-  const auth = firebase.auth();
+    const s = (await (await fetch("/api/session")).json()).user;
+    if (s) {
+      if (QS.get("next") === "device") { location.replace("/device"); return; }
+      openApp(s);
+      $("#signout").onclick = async () => { await fetch("/api/session", {method:"DELETE"}); try { await (await firebaseAuth(cfg)).signOut(); } catch (e) {} location.reload(); };
+      return;
+    }
+  } catch (e) {}
+  showLogin("");
+  let auth;
+  try { auth = await firebaseAuth(cfg); }
+  catch (e) { showLogin("Could not load the sign-in library. Check the internet connection and reload."); return; }
   let started = false;
   auth.onAuthStateChanged(u => { if (u && !started) { started = true; startSession(u).finally(() => { started = false; }); } });
   listenForApp();
