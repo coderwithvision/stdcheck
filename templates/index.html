@@ -872,8 +872,13 @@ async function appSignIn() {
   try { localStorage.setItem("stdcheck_verifier", verifier); } catch (e) {}
   const url = location.origin + "/?app=1&c=" + challenge;
   $("#loginmsg").textContent = "Opening your browser to sign in…";
+  const has = n => { try { return !!(Capacitor.isPluginAvailable && Capacitor.isPluginAvailable(n)); } catch (e) { return false; } };
+  if (!has("Browser") || !has("App")) {
+    $("#loginmsg").textContent = "This installed app is an older build and cannot hand the sign-in to your browser. Install the newest APK once (GitHub > Actions > Android APK), or sign in at the website in your browser.";
+    return;
+  }
   try { await Capacitor.registerPlugin("Browser").open({url}); }
-  catch (e) { window.open(url, "_blank"); }
+  catch (e) { $("#loginmsg").textContent = "Could not open the browser: " + (e.message || e); }
 }
 async function finishAppSignIn(link) {
   let code = "";
