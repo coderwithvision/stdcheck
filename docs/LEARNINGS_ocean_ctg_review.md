@@ -99,3 +99,17 @@ label artwork · photographs of the applied part and its construction · list of
    the risk management file -> a Q2 checklist.
 8. Document checklist screen at project start (the list above) showing what is still missing.
 9. Optional: a photo attached to a project, described in words and tied to the clauses it touches (low priority).
+
+
+## Audit-oriented Evaluation B / C (decided with the user)
+
+- The app is meant to support an **audit**: desktop (documents, records, test reports) and physical (product, factory, line).
+  Qualitative, quantitative and reference rows are desktop; manufacturing is physical; marking / packaging / supply is either or
+  both (read per row from its wording: documents -> desktop, marks on the product -> physical); the rest need no compliance evaluation.
+- Rows that did not fit the old 12 categories were mostly: "Clause N of the general standard applies, except as follows:",
+  "Compliance is checked by ...", contents / index / bibliography lines, and imperative steps without "shall". They now have their own
+  categories (applicability, verification, listing) or are read as instructions. "Unclear" is gone: it is a *check* flag.
+- Test equipment is suggested only where an instrument is genuinely needed: least count <= tolerance / 10, accuracy <= tolerance / 4,
+  and for a bare minimum / maximum L: least count <= 0.2 % of L, accuracy <= 1 % of L, range 0.5 L - 1.5 L.
+- A test condition in the report that departs from the method (23 C against 27 C +/- 2) is still reported even though testing rows are
+  not otherwise evaluated for compliance.

@@ -12,7 +12,8 @@ import os
 import textwrap
 
 from . import model
-from .classify import CAT
+from . import equipment
+from .classify import AUDIT_LABEL, CAT
 from .references import describe_locator
 from .config import DELETED_COLOR, HEADING_FILL, STAGE_COLORS, stage_color
 
@@ -129,6 +130,8 @@ def type_text(res):
         t += " [contains optional wording]"
     if res.get("review"):
         t += " [check]"
+    if res.get("audit") in AUDIT_LABEL and res["audit"] != "none":
+        t += "\nAudit: " + AUDIT_LABEL[res["audit"]]
     return t
 
 
@@ -142,6 +145,7 @@ def extra_columns(doc):
     if doc.get("evalc"):
         cols.append(("obs", "Observations (Evaluation C)"))
         cols.append(("cmp", "Compliance (Evaluation C)"))
+        cols.append(("equ", "Test equipment: range, accuracy, least count (Evaluation C)"))
     return cols
 
 
@@ -181,12 +185,17 @@ def to_json(doc, path):
             if res:
                 row["test_report_evaluation"] = {k: res.get(k) for k in ("compliance", "observations", "evidence", "source", "edited", "evaluated")}
         doc["test_report_findings"] = doc.pop("evalc_findings", [])
+        for row in doc["rows"]:
+            items = (doc.get("equipment") or {}).get(row.get("uid"))
+            if items:
+                row["test_equipment"] = [{k: i.get(k, "") for k in ("equipment", "range", "accuracy", "least_count", "basis", "source")} for i in items]
+        doc.pop("equipment", None)
     typ = doc.pop("typed", None)
     if typ:
         for row in doc["rows"]:
             res = typ.get(row.get("uid"))
             if res:
-                row["sentence_type"] = {k: res[k] for k in ("category", "label", "group", "needs_evaluation", "confidence", "reasons", "also", "source") if k in res}
+                row["sentence_type"] = {k: res[k] for k in ("category", "label", "group", "needs_evaluation", "audit", "confidence", "reasons", "also", "source") if k in res}
     with open(path, "w", encoding="utf-8") as f:
         json.dump(doc, f, indent=2, ensure_ascii=False)
     return path
@@ -245,7 +254,7 @@ def to_xlsx(doc, path, assets_root=None):
     ws.column_dimensions["B"].width = 16
     ws.column_dimensions["C"].width = {0: 110, 1: 90, 2: 80}.get(len(extra), 60)
     for ei, (ek, _) in enumerate(extra):
-        ws.column_dimensions["DEFGH"[ei]].width = {"obj": 40, "typ": 28, "obs": 60, "cmp": 16}[ek]
+        ws.column_dimensions["DEFGH"[ei]].width = {"obj": 40, "typ": 28, "obs": 60, "cmp": 16, "equ": 46}[ek]
     ws.freeze_panes = ws.cell(hdr_row + 1, 1)
     ws.page_setup.orientation = "landscape"
     ws.page_setup.fitToWidth = 1
@@ -371,7 +380,9 @@ def to_xlsx(doc, path, assets_root=None):
                 lines = [q["display"] for q in res.get("quantities", [])]
             elif ek == "typ":
                 tt = type_text(typd.get(row.get("uid")))
-                lines = [tt] if tt else []
+                lines = tt.split("\n") if tt else []
+            elif ek == "equ":
+                lines = [x for x in equipment.text_of((doc.get("equipment") or {}).get(row.get("uid"))).split("\n") if x]
             else:
                 ob_t, cm_t = evalc_texts((doc.get("evalc") or {}).get(row.get("uid")))
                 lines = [x for x in (ob_t if ek == "obs" else cm_t).split("\n") if x]
@@ -519,7 +530,7 @@ def to_docx(doc, path, assets_root=None):
     t = d.add_table(rows=1, cols=3 + len(extra))
     t.style = "Table Grid"
     t.autofit = False
-    ew = {"obj": 4.6, "typ": 3.4, "obs": 6.0, "cmp": 2.2}
+    ew = {"obj": 4.6, "typ": 3.4, "obs": 6.0, "cmp": 2.2, "equ": 4.4}
     req_w = 25.4 - 1.2 - 2.0 - sum(ew[k] for k, _ in extra)
     widths = [Cm(1.2 if extra else 1.6), Cm(2.0 if extra else 2.8), Cm(req_w if extra else 21.6)] + [Cm(ew[k]) for k, _ in extra]
     for col, w in zip(t.columns, widths):
@@ -560,6 +571,12 @@ def to_docx(doc, path, assets_root=None):
                 tr.font.size = Pt(9)
                 tr.bold = True
         if doc.get("evalc"):
+            ei_ = 3 + [k for k, _ in extra].index("equ")
+            cells[ei_].text = ""
+            eq_t = equipment.text_of((doc.get("equipment") or {}).get(row.get("uid")))
+            if eq_t:
+                er_ = cells[ei_].paragraphs[0].add_run(eq_t)
+                er_.font.size = Pt(8.5)
             ob_t, cm_t = evalc_texts(doc["evalc"].get(row.get("uid")))
             for key, txt in (("obs", ob_t), ("cmp", cm_t)):
                 ci = 3 + [k for k, _ in extra].index(key)

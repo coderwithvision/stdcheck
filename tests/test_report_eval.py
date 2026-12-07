@@ -69,7 +69,7 @@ def test_test_condition_outside_the_tolerance_does_not_comply(tmp_path):
 
 def test_requirement_never_mentioned_is_not_provided(tmp_path):
     doc, res, _ = run(tmp_path)
-    assert row(doc, res, "4.2")["compliance"] == "not provided"
+    assert row(doc, res, "4.2")["evaluated"] is False                           # a sampling rule is not evaluated for compliance
     assert row(doc, res, "3.1.1", contains="free from")["compliance"] == "not provided"
 
 
@@ -135,6 +135,7 @@ def test_api_flow_and_export(tmp_path):
     c.put(f"/api/p/{pid}/evalc/product", json={"product": "1770 grade steel wire rope"})
     out = c.post(f"/api/p/{pid}/evalc/2/run", json={}).get_json()
     assert out["done"] and out["summary"]["counts"]["not-complies"] >= 1 and out["findings"]
+    assert isinstance(out["equipment"], dict) and out["equipment"]                    # suggested test equipment per row
     uid = next(u for u, v in out["results"].items() if v["compliance"] == "not provided")
     assert c.put(f"/api/p/{pid}/evalc/2/row/{uid}", json={"compliance": "not applicable"}).status_code == 400       # reason required
     e = c.put(f"/api/p/{pid}/evalc/2/row/{uid}", json={"compliance": "not applicable", "observation": "not part of the product"}).get_json()
@@ -147,7 +148,7 @@ def test_api_flow_and_export(tmp_path):
     f.write_bytes(x.data)
     wb = openpyxl.load_workbook(f)
     head = next(r_ for r_ in wb.active.iter_rows(values_only=True) if r_ and r_[0] == "Sr. No.")
-    assert [h for h in head if h][3:] == ["Quantitative parameters (Evaluation A)", "Type of sentence (Evaluation B)", "Observations (Evaluation C)", "Compliance (Evaluation C)"]
+    assert [h for h in head if h][3:] == ["Quantitative parameters (Evaluation A)", "Type of sentence (Evaluation B)", "Observations (Evaluation C)", "Compliance (Evaluation C)", "Test equipment: range, accuracy, least count (Evaluation C)"]
     assert "Report findings" in wb.sheetnames
     assert c.get(f"/api/p/{pid}/export/2/docx?eval=c").status_code == 200
     j = c.get(f"/api/p/{pid}/export/2/json?eval=c").get_json()

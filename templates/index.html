@@ -94,6 +94,10 @@
   .ev .qchip { display:inline-block; margin:0 3px 3px 0; padding:0 5px; border-radius:4px; font-size:12px; line-height:1.35; font-weight:400; vertical-align:top; }
   .ev .qchip b { font-weight:500; color:#1f3b73; }
   .ev .qunc { display:inline-block; margin:0 3px 3px 0; padding:0 5px; font-size:11.5px; }
+  .aud { display:inline-block; margin-left:4px; padding:0 6px; border-radius:9px; font-size:11px; line-height:1.5; border:1px solid #bbb; background:#fff; color:#444; white-space:nowrap; }
+  .aud.a-desktop { border-color:#2f6fd0; color:#1d4f9c; background:#eef4ff; } .aud.a-physical { border-color:#e08a1e; color:#9a5a08; background:#fff5e6; }
+  .aud.a-both { border-color:#7a4cc2; color:#5a35a0; background:#f4edfd; }
+  .eqi { font-size:12px; line-height:1.35; margin-bottom:4px; } .eqi b { font-weight:600; } .eqi .eqn { color:#555; } .eqi .eqs { color:#333; }
   .ev .tb { padding:0 6px; font-size:12px; font-weight:500; border-left-width:3px; line-height:1.4; }
   .ev .tbalso, .ev .tbwhy { display:inline; font-size:11.5px; margin:0 4px 0 0; line-height:1.3; }
   .ev .tbrev { margin-left:3px; font-size:11.5px; }
@@ -411,7 +415,9 @@ function ebCell(uid, res) {
       <div class="tbwhy">${esc((cats[res.category]||{}).help||"")}</div>`;
   }
   const src = res.source === 'ai' ? ' · AI' : res.edited ? ' · set by hand' : '';
-  return `<span class="tb g-${g}" title="${esc((cats[res.category]||{}).help||"")}">${esc(res.label)}</span>${res.review ? '<span class="tbrev">check</span>' : ''}` +
+  const AUD = {desktop: "Desktop", physical: "Physical", both: "Desktop + physical"};
+  const aud = AUD[res.audit] ? `<span class="aud a-${res.audit}" title="How this row is audited">${AUD[res.audit]}</span>` : "";
+  return `<span class="tb g-${g}" title="${esc((cats[res.category]||{}).help||"")}">${esc(res.label)}</span>${aud}${res.review ? '<span class="tbrev">check</span>' : ''}` +
     (res.also ? ` <span class="tbalso">also: ${esc((cats[res.also]||{}).label||res.also)}</span>` : "") +
     (res.optional_wording ? `<div class="tbalso">contains optional wording</div>` : "") +
     ` <span class="tbwhy" title="${esc((res.reasons||[]).join("; ") + src)}">${res.review ? esc((res.reasons||[]).join("; ")) + esc(src) : (src ? esc(src.replace(/^ · /, "")) : "")}</span><button class="link" onclick="ebEdit('${uid}')">change</button>`;
@@ -429,9 +435,12 @@ function paintEvalB() {
   const sm = d.summary, cats = d.categories;
   h += `<div class="catpills" style="margin-top:10px"><span class="pill ${EB.filter==='all'?'sel':''}" onclick="ebFilter('all')">all ${sm.classified}</span>` +
     cats.filter(c => sm.counts[c.key]).map(c => `<span class="pill ${EB.filter===c.key?'sel':''}" onclick="ebFilter('${c.key}')" title="${esc(c.help)}">${esc(c.label)} ${sm.counts[c.key]}</span>`).join("") + `</div>
+    <div class="catpills" style="margin-top:6px"><b style="font-size:12px;margin-right:4px">Audit</b>${[["audit:desktop", "Desktop audit", (sm.audit||{}).desktop + (sm.audit||{}).both], ["audit:physical", "Physical audit", (sm.audit||{}).physical + (sm.audit||{}).both], ["audit:both", "Either / both", (sm.audit||{}).both]].map(([k,t,n]) => `<span class="pill ${EB.filter===k?'sel':''}" onclick="ebFilter('${k}')">${t} ${n||0}</span>`).join("")}
+      <span class="help" style="margin:0 0 0 6px">Desktop: documents, records, test reports. Physical: the product, the factory, the line.</span></div>
     <div class="row" style="margin-top:6px">${sm.review ? `<span class="pill warn" style="cursor:pointer" onclick="ebFilter('review')">${sm.review} row(s) to check</span>` : ''}
       ${sm.edited ? `<span class="pill" style="cursor:pointer" onclick="ebFilter('edit')">${sm.edited} set by hand</span>` : ''}
       ${sm.ai ? `<span class="pill">${sm.ai} read by AI</span>` : ''}<span class="pill ok">${sm.needs_evaluation} rows need a compliance evaluation</span></div>
+    <p class="help" style="margin-top:6px">Compliance is evaluated for qualitative, quantitative, reference, marking and manufacturing rows. Sampling, testing, compliance-check instructions and the rest (definitions, scope, notes, lists, headings) are shown for reference only.</p>
     <div style="margin-top:8px">${downloads(st, "?eval=b")}</div></div>`;
   const names = {}; for (const [k,v] of Object.entries(doc.amendments||{})) names[k] = v.short || v.label;
   const body = doc.rows.filter(r => {
@@ -440,6 +449,9 @@ function paintEvalB() {
     if (!res) return false;
     if (EB.filter === "review") return res.review;
     if (EB.filter === "edit") return res.edited;
+    if (EB.filter === "audit:desktop") return res.audit === "desktop" || res.audit === "both";
+    if (EB.filter === "audit:physical") return res.audit === "physical" || res.audit === "both";
+    if (EB.filter === "audit:both") return res.audit === "both";
     return res.category === EB.filter;
   }).map(r => {
     const res = d.results[r.uid];
@@ -516,7 +528,8 @@ function paintEvalC() {
   let h = `<div class="card"><h2>Evaluation C — Test reports against the standard</h2>
     <p class="help">Upload the test report(s) of the product. Every requirement that needs a check gets <b>observations</b> and one of four compliance values: <i>complies</i>, <i>not complies</i>, <i>not applicable</i>, <i>not provided</i>.
     Numerical limits (from Evaluation A) are compared with the values reported; requirements the reports never mention are <i>not provided</i>. Wherever the reports contradict each other, or say “pass” for a value that fails, the observations say so.
-    What the rules cannot judge (appearance, marking, method followed …) stays <i>To be judged</i> with the report lines shown, or is judged by the AI when one is configured. <i>Not applicable</i> is always a judgement and needs a reason.</p>
+    What the rules cannot judge (appearance, marking, method followed …) stays <i>To be judged</i> with the report lines shown, or is judged by the AI when one is configured. <i>Not applicable</i> is always a judgement and needs a reason.
+    A last column suggests the <b>test equipment</b> an auditor would need for rows that call for an instrument (range, accuracy and least count follow from the limit and tolerance; ≤ ⅒ tolerance for least count, ≤ ¼ tolerance for accuracy). Rows that are checked from documents or by eye get none.</p>
     <div class="row"><label style="margin:0">Take the output of</label>
       <select class="sm" onchange="ecSetStage(this.value)">${stages.map(k => `<option value="${k}" ${k===st?'selected':''}>${k === 2 ? 'Stage 2 (master + amendments)' : 'Stage ' + k}</option>`).join("")}</select></div>
     <label>Test report(s) — PDF, DOCX or TXT</label>
@@ -529,7 +542,8 @@ function paintEvalC() {
       <span class="help" style="margin:0">Evaluation B and A are run automatically if they have not been.</span></div></div>`;
   if (!d.done) { $("#panel").innerHTML = h; return; }
   const sm = d.summary, c = sm.counts;
-  const pills = [["all","all rows"],["complies",`Complies ${c['complies']}`],["not-complies",`Not complies ${c['not-complies']}`],["not applicable",`Not applicable ${c['not applicable']}`],["not provided",`Not provided ${c['not provided']}`],["tbj",`To be judged ${c['to be judged']}`]];
+  const eqn = Object.keys(d.equipment || {}).length;
+  const pills = [["all","all rows"],["complies",`Complies ${c['complies']}`],["not-complies",`Not complies ${c['not-complies']}`],["not applicable",`Not applicable ${c['not applicable']}`],["not provided",`Not provided ${c['not provided']}`],["tbj",`To be judged ${c['to be judged']}`],["equip",`Needs test equipment ${eqn}`]];
   h += `<div class="card"><div class="catpills">${pills.map(([k,t]) => `<span class="pill ${EC.filter===k?'sel':''}" onclick="ecFilter('${k}')">${t}</span>`).join("")}</div>
     ${sm.edited ? `<span class="pill">${sm.edited} set by hand</span>` : ''}${sm.ai ? ` <span class="pill">${sm.ai} judged by AI</span>` : ''}
     ${(d.findings||[]).length ? `<h3 style="margin:12px 0 4px">Findings in the test reports themselves (${d.findings.length})</h3>${d.findings.map(f => `<div class="finding ${f.kind}">${esc(f.text)}</div>`).join("")}` : `<p class="help" style="margin-top:10px">No contradictions were found inside the test reports.</p>`}
@@ -539,6 +553,7 @@ function paintEvalC() {
     const res = d.results[r.uid];
     if (r.type === "heading" && EC.filter !== "all") return false;
     if (EC.filter === "all") return true;
+    if (EC.filter === "equip") return !!(d.equipment || {})[r.uid];
     if (!res || res.evaluated === false) return false;
     if (EC.filter === "tbj") return res.compliance === null;
     return res.compliance === EC.filter;
@@ -555,9 +570,12 @@ function paintEvalC() {
     const tcell = t ? `<span class="tb g-${(t.group||"").split(" ")[0]}">${esc(t.label)}</span>` : "";
     const ev = res && res.evidence && res.evidence.length ? `<details><summary style="font-size:12px;color:#666">report lines (${res.evidence.length})</summary>${res.evidence.map(e => `<div class="tbwhy">${esc(e.file)}, ${esc(e.where)}: ${esc(e.text)}</div>`).join("")}</details>` : "";
     const obs = res ? `<div class="obs">${(res.observations||[]).map(o => `<div>${esc(o)}</div>`).join("")}</div>${ev}` : "";
-    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td class="rq">${req}</td><td class="qcol">${tcell}</td><td class="qcol">${obs}</td><td class="qcol">${ecCell(r.uid, res)}</td></tr>`;
+    const eqc = ((d.equipment || {})[r.uid] || []).map(i => `<div class="eqi" title="${esc(i.basis || "")}${i.note ? " — " + esc(i.note) : ""}"><b>${esc(i.equipment)}</b>` +
+      ((i.range || i.accuracy || i.least_count) ? `<div class="eqs">${i.range ? "Range " + esc(i.range) : ""}${i.accuracy ? " · Accuracy " + esc(i.accuracy) : ""}${i.least_count ? " · LC " + esc(i.least_count) : ""}</div>` : "") +
+      (i.source === "ai" ? `<div class="eqn">AI suggestion</div>` : "") + `</div>`).join("");
+    return `<tr class="${cls}"><td>${r.sr ?? ""}</td><td>${esc(r.clause_no)}</td><td class="rq">${req}</td><td class="qcol">${tcell}</td><td class="qcol">${obs}</td><td class="qcol">${ecCell(r.uid, res)}</td><td class="qcol">${eqc}</td></tr>`;
   }).join("");
-  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid ev">${evCols([4, 8, 0, 12, 26, 13])}<thead><tr><th>Sr.</th><th>Clause</th><th>Requirement (sentence / table / figure)</th><th>Type (Eval B)</th><th>Observations</th><th>Compliance</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  $("#panel").innerHTML = h + legendHtml(doc) + `<div class="scroll" style="max-height:720px"><table class="grid ev">${evCols([4, 7, 0, 10, 20, 11, 22])}<thead><tr><th>Sr.</th><th>Clause</th><th>Requirement (sentence / table / figure)</th><th>Type (Eval B)</th><th>Observations</th><th>Compliance</th><th>Test equipment · range · accuracy · LC</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 // ---------- stage 1

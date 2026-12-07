@@ -11,7 +11,7 @@ from flask import Flask, abort, g, jsonify, make_response, render_template, requ
 from werkzeug.utils import secure_filename
 
 from stdcheck import browser_shim
-from stdcheck import access, auth, classify, cloud, exporters, model, objectify, referred, references, report_eval, store
+from stdcheck import access, auth, equipment, classify, cloud, exporters, model, objectify, referred, references, report_eval, store
 from stdcheck.config import stage_color
 from stdcheck.ai import get_provider
 from stdcheck.amendment_parser import parse_amendment, reparse_instruction
@@ -713,7 +713,10 @@ def evala_row(pid, stage, uid):
 
 # ----------------------------------------------------------------------------- Evaluation B (type of sentence)
 def _evalb(pid, stage):
-    return store.load_json(pid, f"evalb_stage{stage}.json")
+    ev = store.load_json(pid, f"evalb_stage{stage}.json")
+    if ev and "results" in ev:
+        ev["results"] = classify.upgrade_results(ev["results"])      # results saved before 'unclear' was removed / audit was added
+    return ev
 
 
 def _evalb_payload(ev, doc):
@@ -789,12 +792,23 @@ def _report_view(rp):
     return {"id": rp["id"], "filename": rp["filename"], "blocks": len(rp["blocks"]), "facts": len(facts), "warnings": rp.get("warnings", [])}
 
 
-def _evalc_payload(pid, ev=None):
+def _equipment_for(pid, stage, ev):
+    """Equipment suggestions of a saved Evaluation C (made now, rule-based, when it was saved before the column existed)."""
+    if ev.get("equipment") is not None:
+        return ev["equipment"]
+    doc = store.load_json(pid, f"stage{stage}.json")
+    if doc is None:
+        return {}
+    typed, quant = _inputs_for_c(pid, stage, doc)
+    return equipment.for_doc(doc, typed, quant)
+
+
+def _evalc_payload(pid, ev=None, stage=None):
     rs = _reports(pid)
     out = dict(reports=[_report_view(r) for r in rs["reports"]], product=rs.get("product", ""), ai_available=get_provider() is not None,
                compliance=[{"key": k, "label": report_eval.LABEL[k]} for k in report_eval.COMPLIANCE])
     if ev:
-        out.update(done=True, results=ev["results"], findings=ev.get("findings", []), summary=report_eval.summarise(ev["results"]), ai=ev.get("ai", False))
+        out.update(done=True, equipment=_equipment_for(pid, stage, ev) if stage else (ev.get("equipment") or {}), results=ev["results"], findings=ev.get("findings", []), summary=report_eval.summarise(ev["results"]), ai=ev.get("ai", False))
     else:
         out["done"] = False
     return out
@@ -841,7 +855,8 @@ def evalc_get(pid, stage):
     _pid(pid)
     if store.load_json(pid, f"stage{stage}.json") is None:
         abort(404)
-    return jsonify(**_evalc_payload(pid, _evalc(pid, stage)))
+    ev = _evalc(pid, stage)
+    return jsonify(**_evalc_payload(pid, ev, stage))
 
 
 def _inputs_for_c(pid, stage, doc):
@@ -861,7 +876,9 @@ def _run_evalc(pid, stage, doc, use_ai, keep):
     rs = _reports(pid)
     typed, quant = _inputs_for_c(pid, stage, doc)
     results, findings = report_eval.evaluate(doc, typed, quant, rs["reports"], product=rs.get("product", ""), provider=get_provider(), use_ai=use_ai, keep=keep)
-    ev = {"results": results, "findings": findings, "ai": use_ai}
+    old = _evalc(pid, stage)
+    eq = equipment.for_doc(doc, typed, quant, provider=get_provider(), use_ai=use_ai, keep=(old or {}).get("equipment_edited"))
+    ev = {"results": results, "findings": findings, "ai": use_ai, "equipment": eq}
     store.save_json(pid, f"evalc_stage{stage}.json", ev)
     return ev
 
@@ -877,7 +894,7 @@ def evalc_run(pid, stage):
     use_ai = bool((request.get_json(silent=True) or {}).get("ai")) and get_provider() is not None
     old = _evalc(pid, stage)
     ev = _run_evalc(pid, stage, doc, use_ai, (old or {}).get("results"))
-    return jsonify(ok=True, **_evalc_payload(pid, ev))
+    return jsonify(ok=True, **_evalc_payload(pid, ev, stage))
 
 
 @app.route("/api/p/<pid>/evalc/<int:stage>/row/<uid>", methods=["PUT", "DELETE"])
@@ -918,6 +935,7 @@ def export(pid, stage, fmt):
         if ev is None:
             return jsonify(error="Run the test-report evaluation first."), 400
         doc["evalc"], doc["evalc_findings"] = ev["results"], ev.get("findings", [])
+        doc["equipment"] = _equipment_for(pid, stage, ev)
     if which in ("b", "c"):                               # each evaluation adds its columns to those of the earlier ones that have been run
         eva = _evala(pid, stage)
         if eva is not None:

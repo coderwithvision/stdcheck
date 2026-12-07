@@ -85,7 +85,9 @@ CLS_SYSTEM = (
     "quantitative (a measurable limit: at least 510 MPa), reference (shall conform to another standard), marking (marking, labelling, packing, supply, certificates), "
     "sampling (taking samples, lots, acceptance / rejection / retest), testing (how a test is carried out: conditioning, apparatus, procedure, calculation), "
     "manufacturing (how the product is made: heat treatment, curing, raw materials), optional (may / should / recommended / preferred / as agreed / optional, with no 'shall'), "
-    "definition (explains a term), scope (what the standard covers or excludes), informative (notes, examples, explanations: nothing to comply with), unclear. "
+    "definition (explains a term), scope (what the standard covers or excludes), verification ('Compliance is checked by ...': how conformity is verified), "
+    "applicability ('Clause 12 of the general standard applies, except as follows', Replacement / Addition instructions), listing (contents, index, bibliography or author lines), "
+    "informative (notes, examples, explanations: nothing to comply with; also the choice when nothing else fits). "
     "The heading context is given to help; judge the sentence itself."
 )
 
@@ -136,3 +138,29 @@ ClaudeProvider.evaluate = _evaluate
 def get_provider():
     key = os.environ.get("ANTHROPIC_API_KEY")
     return ClaudeProvider(key) if key else None
+
+
+EQ_SYSTEM = (
+    "You advise an auditor which test equipment is needed to verify ONE requirement or test instruction of a technical standard. "
+    'Reply with JSON only: a list (at most 3) of {"equipment": name, "range": "e.g. 0-1000 MPa", "accuracy": "e.g. +/-5 MPa", "least_count": "e.g. 1 MPa", "note": short}. '
+    "Reply with [] when the requirement is checked from documents, records or by eye and no instrument is genuinely needed. "
+    "The range must cover the values in the requirement; the accuracy must be at least 4 times finer than any tolerance and the least count at least 10 times finer. Never invent values."
+)
+
+
+def _equipment(self, text, category, quantities):
+    qs = "; ".join(f"{q.get('name')}: {q.get('value')}{('-' + q['value2']) if q.get('value2') else ''} {q.get('unit', '')} {q.get('tol', '')} {q.get('limit') or ''}".strip() for q in (quantities or []))
+    r = requests.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+        json={"model": self.model, "max_tokens": 500, "system": EQ_SYSTEM,
+              "messages": [{"role": "user", "content": f"Type of row: {category}\nQuantities found: {qs or 'none'}\nRow: {text}"}]},
+        timeout=self.timeout,
+    )
+    r.raise_for_status()
+    out = "".join(b.get("text", "") for b in r.json().get("content", []))
+    m = re.search(r"\[.*\]", out, re.S)
+    return json.loads(m.group(0)) if m else None
+
+
+ClaudeProvider.equipment = _equipment

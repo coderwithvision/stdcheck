@@ -380,10 +380,11 @@ def evaluate(doc, typed, quant, reports, product="", provider=None, use_ai=False
         if keep.get(uid, {}).get("edited"):
             res[uid] = keep[uid]
             continue
-        if not t.get("needs_evaluation"):
-            res[uid] = {"compliance": None, "observations": [], "evidence": [], "checks": [], "source": "rules", "edited": False, "evaluated": False}
-            continue
         qs = (quant.get(uid) or {}).get("quantities", [])
+        not_eval = {"compliance": None, "observations": [], "evidence": [], "checks": [], "source": "rules", "edited": False, "evaluated": False}
+        if not t.get("needs_evaluation") and not (t.get("category") == "testing" and row["type"] == "sentence" and qs):
+            res[uid] = not_eval
+            continue
         if row["type"] != "sentence" and t.get("category") == "marking":
             res[uid] = {"compliance": None, "observations": ["Shown under a marking / packing sentence: judged with that sentence."], "evidence": [], "checks": [], "source": "rules", "edited": False, "evaluated": False}
             continue
@@ -393,7 +394,16 @@ def evaluate(doc, typed, quant, reports, product="", provider=None, use_ai=False
         else:
             cur = [v for v in row.get("versions", []) if v.get("deleted_by") is None]
             rowtext = ((cur[-1]["content"].get("caption") or "") if cur else "") + " " + row.get("label", "")
-        res[uid] = _evaluate_row(rowtext, t, qs, facts, lines, ptoks, provider if use_ai else None, product, findings)
+        r_ = _evaluate_row(rowtext, t, qs, facts, lines, ptoks, provider if use_ai else None, product, findings)
+        if not t.get("needs_evaluation"):
+            # a test instruction is not evaluated for compliance, but a condition in the report that departs from it is still reported
+            if any(c.get("status") == "fail" for c in r_["checks"]):
+                r_["observations"].append("(A test instruction: reported here only because the condition in the report departs from it.)")
+                res[uid] = r_
+            else:
+                res[uid] = not_eval
+            continue
+        res[uid] = r_
     # a sentence that only points to a table takes the verdict of its table(s)
     for row in doc["rows"]:
         uid = row["uid"]

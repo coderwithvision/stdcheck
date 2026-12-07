@@ -13,7 +13,16 @@ Categories
                  marking     (marking, labelling, packing, supply, documents to be furnished)
                  sampling    (sampling, lots, acceptance / rejection, retest - how conformity of a lot is judged)
                  heading     (structure only, nothing to check)
-                 unclear     (empty or unreadable text)
+                 applicability  ("Clause 12 of the general standard applies, except as follows:" - how to read the document)
+                 verification   ("Compliance is checked by inspection of the RISK MANAGEMENT FILE" - how conformity is verified)
+
+There is no "unclear" category: a row the rules cannot read is put under the nearest category (informative when nothing
+fits) and flagged `review` so that it shows up in the "check" list.
+
+Audit
+  Every category also says how the clause is audited: desktop (documents, records, test reports), physical (the
+  product, the factory, the line), both, or none (no compliance evaluation).  Marking and verification rows are
+  refined per row from their wording.
 """
 import re
 
@@ -23,17 +32,27 @@ CATEGORIES = [
     ("quantitative", "Quantitative Requirement", "Requirement", True, "A measurable limit the product must meet: at least 510 MPa, not more than 5 percent."),
     ("reference", "Requirement by Reference", "Requirement", True, "The product or material must conform to another standard: 'shall conform to IS 1489 (Part 1)'."),
     ("marking", "Marking, Packaging & Supply", "Requirement", True, "Marking, labelling, packing, delivery, documents to be supplied."),
-    ("sampling", "Sampling & Acceptance Criteria", "Conformity procedure", True, "How samples are drawn and how a lot is accepted, rejected or retested."),
-    ("testing", "Testing Process", "Test method", True, "How a test is carried out: conditioning, apparatus, procedure, calculation of results."),
+    ("sampling", "Sampling & Acceptance Criteria", "Conformity procedure", False, "How samples are drawn and how a lot is accepted, rejected or retested."),
+    ("testing", "Testing Process", "Test method", False, "How a test is carried out: conditioning, apparatus, procedure, calculation of results."),
     ("manufacturing", "Manufacturing Process", "Manufacturing", True, "How the product is made: heat treatment, curing, welding, galvanizing, raw material route."),
     ("optional", "Suggestion / Optional", "Not mandatory", False, "May, should, recommended, preferred, as agreed, optional - without any mandatory term."),
     ("definition", "Definition", "Informative", False, "Explains what a term means."),
     ("scope", "Scope / Exclusions", "Informative", False, "What the standard covers, applies to or leaves out."),
     ("informative", "Informative", "Informative", False, "Notes, examples, explanations, lists of referred standards: no compliance to evaluate."),
     ("heading", "Heading", "Structure", False, "Clause or annex title."),
-    ("unclear", "Unclear - needs review", "Unclear", False, "Empty or unreadable."),
+    ("verification", "Compliance Check Instruction", "Test method", False, "Says how compliance with a requirement is checked: 'Compliance is checked by inspection of the risk management file / by the test of ...'."),
+    ("listing", "Contents / Index / Bibliography Entry", "Informative", False, "Table-of-contents or index lines, bibliography and literature entries, lists of authors: nothing to comply with."),
+    ("applicability", "Applicability / Modification Instruction", "Structure", False, "How this document relates to another one: 'Clause 12 of the general standard applies, except as follows', 'Replacement:', 'Addition:'."),
 ]
-CAT = {c[0]: {"key": c[0], "label": c[1], "group": c[2], "needs_evaluation": c[3], "help": c[4]} for c in CATEGORIES}
+CAT_ORDER = [c[0] for c in CATEGORIES]
+# audit: where the compliance is looked at.  desktop = documents / records / test reports, physical = the product or the
+# factory, both = either, none = nothing to evaluate for compliance.
+AUDIT_OF = {"qualitative": "desktop", "quantitative": "desktop", "reference": "desktop", "marking": "both", "manufacturing": "physical"}
+AUDIT_LABEL = {"desktop": "Desktop", "physical": "Physical", "both": "Desktop + physical", "none": "No evaluation"}
+# categories for which a piece of test equipment may be needed to verify the compliance (equipment.py decides per row)
+EQUIPMENT_CATS = ("qualitative", "quantitative", "reference", "marking", "testing", "manufacturing", "verification")
+CAT = {c[0]: {"key": c[0], "label": c[1], "group": c[2], "needs_evaluation": c[3], "help": c[4],
+              "audit": AUDIT_OF.get(c[0], "none"), "equipment": c[0] in EQUIPMENT_CATS} for c in CATEGORIES}
 
 _I = re.I
 
@@ -88,7 +107,7 @@ REF_CUES = [
 ]
 MARK_CUES = [
     (_rx(r"\b(?:marked|marking|certificates?|furnish(?:ed)?|labell?ed|labell?ing|label|stamped|embossed|engraved|printed\s+(?:on|with)|legible|indelible|identification|identified|nameplate|name\s+plate|BIS\s+(?:certification\s+)?mark|ISI\s+mark|standard\s+mark|certification\s+mark|batch\s+(?:no|number)|date\s+of\s+manufacture|manufacturer'?s\s+(?:name|identification|trade))\b"), 6, "marking / labelling"),
-    (_rx(r"\b(?:packed|packing|packaged|packaging|pack(?:s)?\b|wrapped|wrapping|bundle[sd]?|coils?\s+shall\s+be\s+supplied|supplied|supply|delivered|delivery|despatch|dispatch|consignment|transport\w*|ordering|purchaser\s+shall\s+(?:state|specify|furnish)|information\s+to\s+be\s+(?:supplied|given)|test\s+certificate|manufacturer'?s\s+certificate|declaration|invoice|net\s+mass|storage|stored\s+(?:in|at|under|on))\b"), 4, "packing / supply / documents"),
+    (_rx(r"\b(?:packed|packing|packaged|packaging|pack(?:s)?\b|wrapped|wrapping|bundle[sd]?|coils?\s+shall\s+be\s+supplied|supplied|supply|delivered|delivery|despatch|dispatch|consignment|transport\w*|ordering|purchaser\s+shall\s+(?:state|specify|furnish)|information\s+to\s+be\s+(?:supplied|given)|test\s+certificate|manufacturer'?s\s+certificate|declaration|invoice|net\s+mass|storage|stored\s+(?:in|at|under|on)|instructions?\s+for\s+use|accompanying\s+documents?|technical\s+description|user\s+manual|operating\s+manual)\b"), 4, "packing / supply / documents"),
 ]
 SAMP_CUES = [
     (_rx(r"\bsamples?\s+(?:shall\s+be\s+|are\s+|is\s+)?(?:taken|packed|stored|drawn|collected|dispatched|sealed|labell?ed)\b"), 4, "handling of samples"),
@@ -104,6 +123,16 @@ STRUCT_CTX = {
     "manufacturing": _rx(r"\bmanufactur\w+|\bprocess\w*\b|\bproduction\b|\bheat\s+treatment\b|\braw\s+materials?\b|\bfabrication\b|\bworkmanship\b"),
     "requirement": _rx(r"\brequirements?\b|\bphysical\b|\bchemical\b|\bmechanical\b|\bdimensions?\b|\bproperties\b|\bperformance\b|\bcomposition\b|\bmaterials?\b|\bquality\b"),
 }
+LISTING_RX = _rx(r"\.{5,}|(?:\s\.){5,}|^\W*[A-Z][A-Za-z'\u2019\-]+(?:\s[A-Za-z'\u2019\-]+)?,\s+[A-Z]{1,3}\.?(?:[,;\s]+[A-Z][A-Za-z'\-]+,\s+[A-Z]{1,3}\.?)*[.,]?\s*$|^\W*(?:IEC|ISO|IS|BS|EN|ASTM)\s*\d{2,6}(?:-\d+)?\s*:\s*(?:19|20)\d{2},\s*\d[\d.]*\s+[A-Z]")
+IMPER = _rx(r"^\W*(?:\([a-z0-9]+\)\s*)?(?:provide|state|indicate|display|include|record|report|specify|declare|give|identify|list|supply|furnish|mix|degas|place|immerse|measure|weigh|heat|cool|connect|fill|adjust|ensure|use|repeat|determine|calculate|allow|take|add|dissolve|dilute|stir|filter|wash|dry|set|select|position|mount|switch|turn|operate|apply|rinse|prepare|obtain|note|read)\b")
+VERIF_RX = _rx(r"^\W*compliance(?:\s+with\s+[^,.;]{1,60}?)?\s+(?:is|are|shall\s+be|may\s+be|can\s+be|will\s+be)\s+(?:checked|verified|determined|tested|confirmed|demonstrated|assessed)\b|^\W*(?:conformity|conformance)\s+(?:is|shall\s+be)\s+(?:checked|verified)\b|^\W*check\s+compliance\s+by\b")
+APPLIC_LEAD = _rx(r"^\W*(?:addition|additional\s+(?:clause|subclause)|replacement|amendment|modification|deletion|substitution)s?\s*[:\u2014\u2013-]\s*")
+APPLIC_RX = _rx(r"\b(?:clauses?|sub-?clauses?|sections?|annex|annexes|tables?)\s+[\w.\-]+(?:\s+(?:and|to|-)\s+[\w.\-]+)?\s+of\s+the\s+(?:general|collateral|IEC|ISO|parent|base|master)\b[^.]{0,60}\b(?:appl(?:y|ies)|is\s+(?:replaced|deleted|added|amended|modified))\b|"
+                r"\bexcept\s+as\s+follows\b|\b(?:appl(?:y|ies)\s*,?\s*except\b|applies\s+as\s+(?:modified|amended|supplemented))|\b(?:is|are)\s+(?:replaced|deleted|amended|supplemented|modified)\s+(?:by|with|as\s+follows)\b|"
+                r"\bthe\s+following\s+(?:is|are)\s+(?:added|inserted|substituted)\b|\bthe\s+changes\s+to\s+the\s+text\b|\bnumbering\s+of\s+(?:sections|clauses)")
+DOC_RX = _rx(r"\b(?:documents?|documentation|records?|file|certificates?|declarations?|manual|instructions?\s+for\s+use|accompanying\s+documents?|technical\s+description|reports?|invoice|drawings?|data\s*sheets?|specification)\b")
+PHYS_RX = _rx(r"\b(?:marked|marking\s+on|legible|indelible|labell?ed\s+on|engraved|embossed|stamped|printed\s+on|packed\s+in|packing|wrapped|stored|outside|surface|housing|enclosure|container|bag|carton|pack(?:s|age)?|nameplate|name\s+plate|on\s+the\s+(?:equipment|product|probe|device|assembly|transducer|front|rear|label))\b")
+PROVIDE_RX = _rx(r"\b(?:provided|supplied|furnished|included|stated|state|declared?|declaration|describ\w+|description|list(?:ed)?|information|instructions?|guidance|statements?|indicat\w+|specif\w+|explain\w*|inform\w*|warnings?)\b")
 REF_ENTRY = re.compile(r"^\s*(?:IS|ISO|IEC|BS|ASTM|EN|DIN|JIS)?\s*\d{2,6}(?:\s*\(\s*Part[^)]*\))?\s*:\s*(?:19|20)\d{2}\b")
 NOTE_START = re.compile(r"^\s*(?:NOTE|NOTES|EXAMPLE|EXAMPLES|REMARK)\b", re.I)
 
@@ -161,17 +190,37 @@ def classify_text(text, ctx="", kind="clause", lead_in=""):
     """Rule-based reading of one sentence -> result dict (see module doc)."""
     full = (lead_in + " " + text).strip() if lead_in and kind == "list" else text.strip()
     if not full:
-        return _result("unclear", "low", ["no text"])
+        return _result("informative", "low", ["no text: check the printed page"])
     if re.search(r"[\^\u00b9\u2070\u2074-\u2079]", full) and len(re.findall(r"[\^\u00b9\u2070\u2074-\u2079]", full)) >= 3:
-        return _result("unclear", "low", ["garbled scan text (stray ^ / superscript marks): check the printed page"])
+        return _result("informative", "low", ["garbled scan text (stray ^ / superscript marks): check the printed page"])
+    # "Replacement: ..." / "Addition: ..." only say how the text relates to the general standard: read what follows
+    lead = APPLIC_LEAD.match(full)
+    if lead:
+        rest = full[lead.end():].strip()
+        if not rest:
+            return _result("applicability", "high", ["modification keyword only"])
+        full = rest
+    if APPLIC_RX.search(full) and len(full) < 400 and not LIMIT.search(full):
+        return _result("applicability", "high" if len(full) < 160 else "medium", ["says how the general / collateral standard applies"])
+    if LISTING_RX.search(full) and not MAND.search(full):
+        r = _result("listing", "high", ["contents / index / bibliography line"])
+        return r
+    if VERIF_RX.match(full):
+        r = _result("verification", "high", ["'compliance is checked by ...'"])
+        r["audit"] = _audit("verification", full)
+        r["optional_wording"] = bool(re.search(r"\bmay\b|\bcan\b", full[:80], _I))
+        return r
     sc = {k: 0.0 for k in CAT}
     why = {k: [] for k in CAT}
     mand, opt = bool(MAND.search(full)), bool(OPT.search(full))
+    imper = bool(IMPER.match(full)) and kind != "note" and not NOTE_START.match(full) and not opt
+    if imper and not mand:
+        mand = True                                                   # "Mix all components ...", "provide the maximum value ..." are instructions without 'shall'
     is_note = kind == "note" or bool(NOTE_START.match(full))
     ctxs = {k: bool(rx.search(ctx)) for k, rx in STRUCT_CTX.items()}
 
     if REF_ENTRY.match(full) or (ctxs["reference"] and not mand and not re.search(r"\bconform", full, _I)):
-        return _result("informative", "high" if REF_ENTRY.match(full) else "medium", ["entry / text in the list of referred standards or front matter"])
+        return _result("listing" if REF_ENTRY.match(full) else "informative", "high" if REF_ENTRY.match(full) else "medium", ["entry / text in the list of referred standards or front matter"])
 
     sc["scope"] += _score_cues(full, SCOPE_CUES, "scope", why)
     sc["definition"] += _score_cues(full, DEF_CUES, "definition", why)
@@ -210,7 +259,9 @@ def classify_text(text, ctx="", kind="clause", lead_in=""):
     # a mandatory sentence with nothing more specific is a (qualitative) requirement
     if mand:
         sc["qualitative"] += 2
-        why["qualitative"].append("'shall' statement")
+        why["qualitative"].append("imperative instruction" if imper else "'shall' statement")
+        if imper and (ctxs["testing"] or kind == "list"):
+            sc["testing"] += 2
         # tests described with a limit are requirements ("... shall be at least 5 MPa when tested as per IS ...")
         if has_limit and sc["testing"] and not re.search(r"^\W*(?:the\s+|each\s+)?(?:specimens?|samples?|test\s+pieces?)\b[^.]{0,40}\bshall\b", full, _I):
             sc["testing"] = max(0, sc["testing"] - 3)
@@ -239,7 +290,7 @@ def classify_text(text, ctx="", kind="clause", lead_in=""):
     if kind == "list" and not mand and lead_in:
         pass
 
-    ranked = sorted(((v, k) for k, v in sc.items() if k not in ("heading", "unclear")), reverse=True)
+    ranked = sorted(((v, k) for k, v in sc.items() if k not in ("heading", "applicability", "verification", "listing")), reverse=True)
     (top, key), (second, key2) = ranked[0], ranked[1]
     if top < 2:
         key, top = "informative", 2.0
@@ -249,14 +300,34 @@ def classify_text(text, ctx="", kind="clause", lead_in=""):
     also = key2 if second >= 4 and margin <= 3 else None
     reasons = list(dict.fromkeys(why[key]))[:4] or ["default"]
     res = _result(key, conf, reasons)
+    res["audit"] = _audit(key, full)
     res["also"] = also
     res["optional_wording"] = bool(opt and mand)
     return res
 
 
+def _audit(key, text=""):
+    """'desktop' / 'physical' / 'both' / 'none' for one row.  Marking and verification statements are read from their wording."""
+    base = CAT[key]["audit"]
+    if key == "marking" and text:
+        doc, phys = bool(DOC_RX.search(text)), bool(PHYS_RX.search(text))
+        if phys and doc:
+            return "both"
+        if phys:
+            return "physical"
+        return "desktop" if doc or PROVIDE_RX.search(text) else "both"
+    if key == "verification":
+        doc = bool(re.search(r"\binspection\s+of\s+(?:the\s+)?[A-Z][A-Z ]*(?:FILE|DOCUMENT|RECORD)|\b(?:documents?|documentation|records?|file|certificates?|reports?|declaration|results?\s+of\s+the)\b", text, _I)) if text else False
+        phys = bool(re.search(r"\b(?:tests?|operation|functional|measure\w*|appl\w+|rubbing|visual|inspection\s+of\s+the\s+(?:equipment|product|probe|device|assembly|transducer))\b", text, _I)) if text else False
+        if doc and not phys:
+            return "desktop"
+        return "physical" if phys and not doc else "both"
+    return base
+
+
 def _result(key, conf, reasons, source="rules"):
     c = CAT[key]
-    return {"category": key, "label": c["label"], "group": c["group"], "needs_evaluation": c["needs_evaluation"], "confidence": conf,
+    return {"category": key, "label": c["label"], "group": c["group"], "needs_evaluation": c["needs_evaluation"], "audit": _audit(key), "confidence": conf,
             "review": conf == "low" and key not in ("heading",), "reasons": reasons, "also": None, "optional_wording": False,
             "source": source, "edited": False}
 
@@ -274,9 +345,10 @@ def classify_block(row, content, ctx, attached):
     """Table / figure: from its caption, its content and the sentence it is shown under."""
     cap = (content.get("caption") or "") if content else ""
     label = row.get("label", "")
-    if attached and attached.get("category") in ("testing", "sampling", "marking", "manufacturing", "definition", "scope"):
+    if attached and attached.get("category") in ("testing", "sampling", "marking", "manufacturing", "definition", "scope", "verification"):
         r = _result(attached["category"], "medium", [f"shown under a {CAT[attached['category']]['label'].lower()} sentence"])
         r["review"] = False
+        r["audit"] = attached.get("audit") or r["audit"]
         return r
     for key, rx in TABLE_CAPTION:
         if rx.search(cap):
@@ -299,7 +371,7 @@ def classify_block(row, content, ctx, attached):
 def classify_row(row, ctx="", attached=None):
     if row["type"] == "heading":
         t = row_text(row)
-        return _result("heading", "high", ["clause / annex title"]) if t.strip() else _result("unclear", "low", ["no text"])
+        return _result("heading", "high", ["clause / annex title"]) if t.strip() else None
     if row["type"] == "sentence":
         text = row_text(row)
         if not text.strip():
@@ -338,6 +410,25 @@ def classify_doc(doc, provider=None, use_ai=False, keep=None):
     return res
 
 
+def upgrade_result(r):
+    """A result saved by an earlier version: 'unclear' becomes informative + review; audit and evaluation flags come from the current list."""
+    r = dict(r)
+    if r.get("category") not in CAT:
+        r.update(category="informative", confidence="low", review=True, edited=False,
+                 reasons=["was 'unclear' in an earlier version: check the printed page"] + [x for x in r.get("reasons", []) if x][:2])
+    if r.get("also") not in CAT:
+        r["also"] = None
+    c = CAT[r["category"]]
+    r.update(label=c["label"], group=c["group"], needs_evaluation=c["needs_evaluation"])
+    if r.get("audit") not in AUDIT_LABEL or "audit" not in r:
+        r["audit"] = _audit(r["category"])
+    return r
+
+
+def upgrade_results(results):
+    return {k: upgrade_result(v) for k, v in (results or {}).items()}
+
+
 def set_by_hand(key, note=""):
     r = _result(key, "high", [note or "set by hand"], source="user")
     r["edited"], r["review"] = True, False
@@ -346,10 +437,12 @@ def set_by_hand(key, note=""):
 
 def summarise(results, doc):
     counts = {k: 0 for k in CAT}
+    audit = {k: 0 for k in AUDIT_LABEL}
     for v in results.values():
         counts[v["category"]] += 1
+        audit[v.get("audit") if v.get("audit") in audit else "none"] += 1
     n_rows = sum(1 for r in doc["rows"] if r["type"] in ("sentence", "table", "figure", "heading"))
-    return {"rows": n_rows, "classified": len(results), "counts": counts, "review": sum(1 for v in results.values() if v.get("review")),
+    return {"rows": n_rows, "classified": len(results), "counts": counts, "audit": audit, "review": sum(1 for v in results.values() if v.get("review")),
             "edited": sum(1 for v in results.values() if v.get("edited")), "ai": sum(1 for v in results.values() if v.get("source") == "ai"),
             "needs_evaluation": sum(1 for v in results.values() if v.get("needs_evaluation")),
             "optional_wording": sum(1 for v in results.values() if v.get("optional_wording"))}

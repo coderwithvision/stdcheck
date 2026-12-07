@@ -13,8 +13,8 @@ This file records what is built, what is next, and the design hooks already in p
 | 4 | Upload amendments to referred standards; apply only to content added in stage 3 (own colour); detect new references | **Built** |
 | 5–8+ | Repeat 3+4 for newly found references until no new reference appears (colour per stage) | **Built** (same engine, any depth) |
 | Eval A | Objectification: quantities, units, tolerances in a column beside each sentence | **Built** (rules first; optional AI for unsure sentences) |
-| Eval B | Type of each sentence / table / figure in a new column (qualitative, quantitative, testing, manufacturing, optional, definition, scope, informative + reference, marking, sampling, heading, unclear) | **Built** (rules first; optional AI for unsure rows; hand override) |
-| Eval C | Test-report evaluation: observations + compliance (complies / not-complies / not applicable / not provided) per sentence; report-internal contradictions | **First version** (numerical limits, missing items and contradictions by rules; open judgements shown with evidence, or by AI / by hand) |
+| Eval B | Type of each sentence / table / figure in a new column, with an **audit tag** (desktop: qualitative, quantitative, reference; physical: manufacturing; either / both: marking, packaging & supply; none: the rest). 15 categories, no "unclear" (unreadable rows are flagged *check*). Added from real rows that fitted nothing: compliance-check instruction, applicability / modification instruction, contents / index / bibliography entry | **Built** (rules first; optional AI for unsure rows; hand override) |
+| Eval C | Test-report evaluation: observations + compliance (complies / not-complies / not applicable / not provided) per sentence; report-internal contradictions; **suggested test equipment with range, accuracy and least count** for rows that need an instrument | **First version** (numerical limits, missing items and contradictions by rules; open judgements shown with evidence, or by AI / by hand) |
 
 ## Decisions taken in round 1 (change any of them)
 

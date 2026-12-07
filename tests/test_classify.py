@@ -35,7 +35,7 @@ def kind(sentence, ctx="", **kw):
     ("The thickness of the coating shall be 6 mm ± 0.5 mm.", "", "quantitative"),
     ("The tensile strength of the wire shall be as given in Table 1.", "", "quantitative"),
     ("The wire may be galvanized if agreed between the purchaser and the manufacturer.", "", "optional"),
-    ("IS 456 : 2000 Plain and reinforced concrete - Code of practice", "references", "informative"),
+    ("IS 456 : 2000 Plain and reinforced concrete - Code of practice", "references", "listing"),
 ])
 def test_categories(sentence, ctx, expected):
     assert kind(sentence, ctx) == expected
@@ -58,7 +58,7 @@ def test_list_items_are_read_with_their_lead_in():
 
 def test_garbled_scan_text_is_flagged_not_guessed():
     r = cl.classify_text("p¹u⁰r^.c⁴ h^Was^he^er ns oc r^ee^mq^euiⁿr^te s^i,^s p^iaⁿc^tk^eiⁿn^dg^e")
-    assert r["category"] == "unclear" and r["review"]
+    assert r["category"] == "informative" and r["review"] and "garbled" in r["reasons"][0]
 
 
 def test_every_category_has_a_label_group_and_help():
@@ -164,3 +164,60 @@ def test_api_run_change_and_export(tmp_path):
     assert c.get(f"/api/p/{pid}/export/2/docx?eval=b").status_code == 200
     j = c.get(f"/api/p/{pid}/export/2/json?eval=b").get_json()
     assert any(r_.get("sentence_type") for r_ in j["rows"])
+
+
+# ----------------------------------------------------------------------------- audit tags, new categories, no 'unclear'
+def test_there_is_no_unclear_category_and_rows_without_text_are_not_classified():
+    assert "unclear" not in cl.CAT
+    r = cl.classify_text("")
+    assert r["category"] == "informative" and r["review"]
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("Clause 12 of the general standard applies, except as follows:", "applicability"),
+    ("Addition:", "applicability"),
+    ("Compliance is checked by inspection of the RISK MANAGEMENT FILE.", "verification"),
+    ("Compliance is checked by the test prescribed in IEC 60529 for IPX7.", "verification"),
+    ("IEC 62359:2010, 3.13 BONE THERMAL INDEX ................................................", "listing"),
+    ("CARSTENSEN, EL.", "listing"),
+    ("Mix all components listed in the table and degas at laboratory temperature.", "testing"),
+])
+def test_new_categories(text, expected):
+    ctx = "annex dd | method of test" if expected == "testing" else ""
+    assert kind(text, ctx) == expected
+
+
+def test_replacement_prefix_is_ignored_when_reading_the_clause():
+    r = cl.classify_text("Replacement: The surface temperature shall not exceed 43 °C.")
+    assert r["category"] == "quantitative"
+
+
+def test_audit_follows_the_category():
+    assert cl.classify_text("The surface shall be free from cracks.")["audit"] == "desktop"
+    assert cl.classify_text("The tensile strength shall be at least 510 MPa.")["audit"] == "desktop"
+    assert cl.classify_text("The wire shall be heat treated and cold drawn.")["audit"] == "physical"
+    assert cl.classify_text("Each pack shall be marked with the manufacturer's name and legible batch number.")["audit"] in ("physical", "both")
+    assert cl.classify_text("The instructions for use shall be supplied with the accompanying documents.")["audit"] == "desktop"
+    assert cl.classify_text("Sampling shall be done as per IS 3535.", ctx="sampling")["audit"] == "none"
+
+
+def test_compliance_check_instructions_get_desktop_or_physical_from_their_wording():
+    assert cl.classify_text("Compliance is checked by inspection of the RISK MANAGEMENT FILE.")["audit"] == "desktop"
+    assert cl.classify_text("Compliance is checked by the test of 201.11.")["audit"] == "physical"
+
+
+def test_sampling_and_testing_need_no_compliance_evaluation():
+    assert not cl.CAT["sampling"]["needs_evaluation"] and not cl.CAT["testing"]["needs_evaluation"]
+    assert {k for k, v in cl.CAT.items() if v["needs_evaluation"]} == {"qualitative", "quantitative", "reference", "marking", "manufacturing"}
+
+
+def test_results_saved_with_unclear_are_upgraded():
+    old = {"a": {"category": "unclear", "label": "Unclear - needs review", "group": "Unclear", "needs_evaluation": False, "confidence": "low", "review": True,
+                 "reasons": ["no text"], "also": None, "source": "rules", "edited": False},
+           "b": {"category": "testing", "label": "Testing Process", "group": "Test method", "needs_evaluation": True, "confidence": "high", "review": False,
+                 "reasons": [], "also": "unclear", "source": "rules", "edited": False}}
+    new = cl.upgrade_results(old)
+    assert new["a"]["category"] == "informative" and new["a"]["review"] and new["a"]["audit"] == "none"
+    assert new["b"]["needs_evaluation"] is False and new["b"]["also"] is None
+    summary = cl.summarise(new, {"rows": []})
+    assert summary["counts"]["informative"] == 1 and sum(summary["audit"].values()) == 2
