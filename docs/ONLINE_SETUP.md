@@ -50,3 +50,22 @@ Hugging Face was the first choice but its Docker Spaces now need the paid PRO pl
 * The service sleeps after 15 minutes without a visit; the first open then takes about a minute. Projects are safe in Firestore.
 * Firestore free allowance: 1 GiB stored, 20,000 writes and 50,000 reads a day. Only changed files are written.
 * Open the app at its own `onrender.com` address so the sign-in cookie works.
+
+## Letting a tester in (no settings to edit)
+
+* **You are an owner:** the addresses in `ALLOWED_EMAILS` on Render. They always work and cannot be removed from the app.
+* **Add a tester:** sign in, press **Access** (top bar), type the tester's Google e-mail, press **Add**. They can sign in at once. **Remove** takes access away within about a minute.
+  Only owners see the Access button. Testers are stored in Firestore (`stdcheck_access`, one small document each) and survive restarts.
+* Each person has a project space of their own; testers never see your projects.
+* The tester opens the same `onrender.com` address, or installs the same APK. The APK loads the on-device page (`/device`), which holds no
+  data and has no sign-in; the server serves it to anyone who has the link (see "Cost").
+* If a tester sees "Access blocked" from Google before reaching the app, the Google sign-in screen of the Firebase project is in *Testing* mode:
+  Google Cloud console -> Google Auth platform -> Audience -> add the address under *Test users* (or publish the screen), once.
+
+## Cost with more users
+
+Nothing here costs money while you stay inside the free allowances: Render free instance (750 hours a month for the whole workspace,
+512 MB memory, sleeps after 15 minutes), Firebase Spark plan (Google sign-in is free; Firestore 1 GiB, 50,000 reads and 20,000 writes a day),
+and GitHub's free Actions minutes. What grows with testers is **memory** (a second person reading a large standard at the same time can
+restart the 512 MB service), Firestore **storage** (each project is a few MB) and writes. Adding testers needs no payment method. The
+access list adds one Firestore read a minute at most. Money starts only if you switch Render to a paid instance or Firebase to Blaze.

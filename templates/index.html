@@ -107,8 +107,18 @@
   <h1>StdCheck</h1><span>staged processing of standards</span><span id="ver" title="If this does not read 0.6.0 (extraction rev 6), an old copy of the app is running" style="opacity:.7;font-size:12px">v{{ version }}</span><span class="sp"></span>
   <span id="ai" class="pill" style="background:rgba(255,255,255,.2)">{{ 'AI fallback: on' if ai_enabled else 'AI fallback: off (rules only)' }}</span>
   <span id="cloudpill" class="pill" style="background:rgba(255,255,255,.2);display:none"></span>
-  <select id="proj"></select><button id="newproj">New project</button><span id="who" style="font-size:12px;opacity:.85"></span><button id="signout" style="display:none">Sign out</button>
+  <select id="proj"></select><button id="newproj">New project</button><span id="who" style="font-size:12px;opacity:.85"></span><button id="accessbtn" style="display:none">Access</button><button id="signout" style="display:none">Sign out</button>
 </header>
+<div id="accessbox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:60;align-items:center;justify-content:center;padding:20px">
+  <div style="background:#fff;border-radius:12px;padding:20px 22px;max-width:520px;width:100%;max-height:85vh;overflow:auto">
+    <h2 style="margin:0 0 4px">Who can use StdCheck</h2>
+    <p style="color:#666;margin:0 0 12px;font-size:13px">Type a Google e-mail address and press Add. That person can sign in straight away, with a project space of their own. Remove them here when the test is over.</p>
+    <div style="display:flex;gap:6px;margin-bottom:6px"><input id="acc_email" type="email" placeholder="tester@gmail.com" style="flex:1;padding:7px"><input id="acc_note" placeholder="note (optional)" style="width:130px;padding:7px"><button id="acc_add">Add</button></div>
+    <div id="acc_msg" style="min-height:18px;font-size:13px;color:#b00020;margin-bottom:6px"></div>
+    <div id="acc_list" style="font-size:14px"></div>
+    <div style="text-align:right;margin-top:12px"><button id="acc_close">Close</button></div>
+  </div>
+</div>
 <div id="login" style="display:none;position:fixed;inset:0;background:#f3f5f9;z-index:50;align-items:center;justify-content:center;padding:20px">
   <div style="background:#fff;border:1px solid #d5dbe6;border-radius:12px;padding:28px 26px;max-width:380px;width:100%;text-align:center">
     <h2 style="margin:0 0 6px">StdCheck</h2>
@@ -756,6 +766,27 @@ async function saveInstr(aid, slug, k, idx) {
     await refresh(); await reviewInstr(aid, slug, k);
   } catch (e) { alert(e.message); }
 }
+// ---- access list (owners only) ----
+function drawAccess(j) {
+  const rows = (j.owners || []).map(e => `<div style="padding:5px 0;border-bottom:1px solid #eee">${esc(e)} <span style="color:#666;font-size:12px">owner</span></div>`)
+    .concat((j.testers || []).map(t => `<div style="padding:5px 0;border-bottom:1px solid #eee;display:flex;gap:8px;align-items:center"><span style="flex:1">${esc(t.email)}<br><span style="color:#666;font-size:12px">tester${t.note ? " · " + esc(t.note) : ""} · added ${esc(t.added_at)}</span></span><button data-rm="${esc(t.email)}">Remove</button></div>`));
+  $("#acc_list").innerHTML = rows.join("") || "<i>Nobody yet.</i>";
+  $("#acc_list").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => accessCall("DELETE", {email: b.dataset.rm}));
+  if (j.error) $("#acc_msg").textContent = "The list could not be refreshed from the database: " + j.error;
+}
+async function accessCall(method, body) {
+  $("#acc_msg").textContent = "";
+  try {
+    const r = await fetch("/api/access", {method, headers:{"Content-Type":"application/json"}, body: body ? JSON.stringify(body) : undefined});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { $("#acc_msg").textContent = j.error || "Failed."; return; }
+    drawAccess(j); if (method === "POST") { $("#acc_email").value = ""; $("#acc_note").value = ""; }
+  } catch (e) { $("#acc_msg").textContent = e.message; }
+}
+$("#accessbtn").onclick = () => { $("#accessbox").style.display = "flex"; accessCall("GET"); };
+$("#acc_close").onclick = () => { $("#accessbox").style.display = "none"; };
+$("#acc_add").onclick = () => accessCall("POST", {email: $("#acc_email").value, note: $("#acc_note").value});
+$("#acc_email").onkeydown = e => { if (e.key === "Enter") $("#acc_add").click(); };
 // ---- sign-in (only when the server has sign-in switched on) ----
 async function cloudStatus() {
   try {
@@ -773,7 +804,7 @@ async function startSession(user) {
   const r = await fetch("/api/session", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({token})});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { await firebase.auth().signOut(); showLogin(j.error || "Sign-in failed."); return; }
-  $("#login").style.display = "none"; $("#who").textContent = j.user.email; $("#signout").style.display = "";
+  $("#login").style.display = "none"; $("#who").textContent = j.user.email; $("#signout").style.display = ""; $("#accessbtn").style.display = j.user.owner ? "" : "none";
   loadProjects(); cloudStatus();
 }
 async function boot() {

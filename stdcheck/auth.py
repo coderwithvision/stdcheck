@@ -8,7 +8,8 @@ Switched on by setting ``FIREBASE_PROJECT_ID``.  Without it the app runs open, e
 
 Environment
   FIREBASE_PROJECT_ID   Firebase project id; turns sign-in on
-  ALLOWED_EMAILS        comma separated e-mail addresses that may use the app (required when sign-in is on)
+  ALLOWED_EMAILS        comma separated e-mail addresses of the OWNERS: always allowed, and the only people who can add testers
+                        (required when sign-in is on).  Testers are added inside the app (Access page), see stdcheck/access.py
   SECRET_KEY            long random text that signs the cookie (set it, or everybody is signed out on every restart)
   FIREBASE_WEB_CONFIG   JSON of the Firebase *web* config (public identifiers); default: firebase-web-config.json
   SESSION_HOURS         how long a sign-in lasts (default 12)
@@ -22,6 +23,8 @@ import time
 import jwt
 from cryptography import x509
 from itsdangerous import BadSignature, URLSafeTimedSerializer
+
+from stdcheck import access
 
 CERT_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
 COOKIE = "stdcheck_session"
@@ -123,9 +126,8 @@ def verify_id_token(token):
     uid, email = claims.get("sub", ""), (claims.get("email") or "").lower()
     if not uid or not email or claims.get("email_verified") is not True:
         raise AuthError("Sign in with a Google account whose e-mail address is verified.")
-    allow = allowed_emails()
-    if not allow or email not in allow:
-        raise AuthError("This Google account is not allowed to use this app.")
+    if not access.is_allowed(email):
+        raise AuthError("This Google account is not allowed to use this app. Ask the owner to add your e-mail address.")
     return {"uid": uid, "email": email}
 
 
@@ -146,6 +148,6 @@ def read_cookie(value):
         d = _serializer().loads(value, max_age=session_seconds())
     except BadSignature:
         return None
-    if d.get("email", "").lower() not in allowed_emails():
+    if not access.is_allowed(d.get("email", "")):
         return None
     return {"uid": d["uid"], "email": d["email"]}

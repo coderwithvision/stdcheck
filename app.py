@@ -11,7 +11,7 @@ from flask import Flask, abort, g, jsonify, make_response, render_template, requ
 from werkzeug.utils import secure_filename
 
 from stdcheck import browser_shim
-from stdcheck import auth, classify, cloud, exporters, model, objectify, referred, references, report_eval, store
+from stdcheck import access, auth, classify, cloud, exporters, model, objectify, referred, references, report_eval, store
 from stdcheck.config import stage_color
 from stdcheck.ai import get_provider
 from stdcheck.amendment_parser import parse_amendment, reparse_instruction
@@ -149,11 +149,35 @@ def api_config():
     return jsonify(auth=True, firebase=auth.web_config())
 
 
+def _user_json(user):
+    return dict(user, owner=bool(user) and access.is_owner(user.get("email", "")))
+
+
+@app.route("/api/access", methods=["GET", "POST", "DELETE"])
+def api_access():
+    """Owners add and remove testers (people who may sign in).  Everyone else gets 403."""
+    if not auth.enabled():
+        return jsonify(error="Sign-in is not switched on for this server, so there is nobody to add."), 400
+    if not g.user or not access.is_owner(g.user["email"]):
+        return jsonify(error="Only an owner can change who has access."), 403
+    body = request.get_json(silent=True) or {}
+    try:
+        if request.method == "POST":
+            access.add(body.get("email", ""), by=g.user["email"], note=body.get("note", ""))
+        elif request.method == "DELETE":
+            access.remove(body.get("email", "") or request.args.get("email", ""))
+    except access.AccessError as e:
+        return jsonify(error=str(e)), 400
+    except Exception as e:
+        return jsonify(error=f"The list could not be saved ({e.__class__.__name__}: {e})."), 500
+    return jsonify(ok=True, owners=sorted(access.owners()), testers=access.testers(), **access.status())
+
+
 @app.route("/api/session", methods=["GET", "POST", "DELETE"])
 def api_session():
     secure = request.is_secure or request.headers.get("X-Forwarded-Proto", "") == "https"
     if request.method == "GET":
-        return jsonify(user=g.user if auth.enabled() else None)
+        return jsonify(user=_user_json(g.user) if auth.enabled() else None)
     if request.method == "DELETE":
         resp = make_response(jsonify(ok=True))
         resp.delete_cookie(auth.COOKIE, samesite="Lax", secure=secure)
@@ -164,7 +188,7 @@ def api_session():
         user = auth.verify_id_token((request.get_json(silent=True) or {}).get("token", ""))
     except auth.AuthError as e:
         return jsonify(error=str(e)), 401
-    resp = make_response(jsonify(ok=True, user=user))
+    resp = make_response(jsonify(ok=True, user=_user_json(user)))
     resp.set_cookie(auth.COOKIE, auth.make_cookie(user), max_age=auth.session_seconds(), httponly=True, samesite="Lax", secure=secure)
     return resp
 

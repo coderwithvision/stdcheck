@@ -82,7 +82,7 @@ distance); numbers inside equations are not extracted; unit-less indices ("mecha
 ### Online version (v0.10.0)
 
 StdCheck can run online (free Render web service), sign you in with Google through Firebase (same project as the Life app), keep every project in Firestore in small pieces, and install on an Android phone from Chrome ("Add to Home screen"). Setup steps: [`docs/ONLINE_SETUP.md`](docs/ONLINE_SETUP.md).
-* Sign-in: `stdcheck/auth.py` (only the e-mail addresses in `ALLOWED_EMAILS`). Off when `FIREBASE_PROJECT_ID` is not set, so a copy on your own computer works as before.
+* Sign-in: `stdcheck/auth.py`. Owners are the addresses in `ALLOWED_EMAILS`; they add testers on the in-app **Access** page (`stdcheck/access.py`, stored in Firestore). Off when `FIREBASE_PROJECT_ID` is not set, so a copy on your own computer works as before.
 * Storage: `stdcheck/cloud.py`. The local folder stays the working copy; changes are copied to Firestore a moment after each save and a project is rebuilt from Firestore when it is not on the disk.
 * Phones: installable web app (`static/manifest.webmanifest`) and a narrow-screen layout.
 * GitHub Actions run the tests on every push; Render publishes the app after the tests pass.
