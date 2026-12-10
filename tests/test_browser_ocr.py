@@ -11,6 +11,7 @@ from stdcheck.browser_shim import pdf_sha1
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples")
 SCAN = os.path.join(SAMPLES, "IS_383.pdf")
 needs_tesseract = pytest.mark.skipif(not ocr.find_tesseract(), reason="Tesseract is not installed")
+needs_sample = pytest.mark.skipif(not os.path.exists(SCAN), reason="the sample standards are not in the repository")
 
 
 def _first_scan_pages(path, n=2):
@@ -27,6 +28,7 @@ def browser(monkeypatch, tmp_path):
     return tmp_path / "ocr"
 
 
+@needs_sample
 def test_the_browser_is_asked_for_the_scanned_pages_first(browser):
     bad = _first_scan_pages(SCAN)
     assert bad, "the sample should have scanned pages among its first pages"
@@ -36,6 +38,7 @@ def test_the_browser_is_asked_for_the_scanned_pages_first(browser):
     assert str(e.value).startswith(ocr.NEEDS_OCR + '{"sha": "')
 
 
+@needs_sample
 @needs_tesseract
 def test_pages_read_by_the_browser_give_the_same_text_as_the_server(browser, tmp_path, monkeypatch):
     bad = _first_scan_pages(SCAN)
@@ -68,10 +71,11 @@ def test_page_side_asks_again_after_ocr_and_keeps_results():
 
 # ---- scans that are not one page-sized picture --------------------------------------------------------------------------
 def _scan_pdf(path, layout):
-    """A made-up scanned standard page: text drawn into a picture, placed on the page as one picture with margins, in strips, or full page."""
+    """A made-up scanned standard page: text drawn into a picture, placed on the page as one picture with margins or in strips.
+    The PDF is written by hand (no PDF library needed): grey pictures, deflate-compressed."""
+    import zlib
+
     from PIL import Image, ImageDraw, ImageFont
-    from reportlab.lib.utils import ImageReader
-    from reportlab.pdfgen import canvas
     W, H = 1240, 1754                                       # A4 at 150 dpi
     im = Image.new("L", (W, H), 255)
     d = ImageDraw.Draw(im)
@@ -79,17 +83,30 @@ def _scan_pdf(path, layout):
         f = ImageFont.truetype("DejaVuSans.ttf", 34)
     except OSError:
         f = ImageFont.load_default()
-    for i, t in enumerate(["1 SCOPE", "1.1 This standard covers the requirements for ordinary Portland cement.",
-                           "2 REFERENCES", "2.1 The following standards contain provisions which constitute provisions of this standard."]):
+    for i, t in enumerate(["1 SCOPE", "1.1 This standard covers Portland cement.", "2 REFERENCES", "2.1 The following standards are referred."]):
         d.text((120, 160 + i * 90), t, fill=0, font=f)
-    c = canvas.Canvas(path, pagesize=(595, 842))
     if layout == "margins":                                  # one picture, smaller than the page
-        c.drawImage(ImageReader(im), 40, 60, width=500, height=707)
-    elif layout == "strips":                                 # eight full-width strips
-        for k in range(8):
-            strip = im.crop((0, k * H // 8, W, (k + 1) * H // 8))
-            c.drawImage(ImageReader(strip), 0, 842 - (k + 1) * 842 / 8, width=595, height=842 / 8)
-    c.showPage(); c.save()
+        pieces = [(im, 40, 60, 500, 707)]
+    else:                                                    # eight full-width strips
+        pieces = [(im.crop((0, k * H // 8, W, (k + 1) * H // 8)), 0, 842 - (k + 1) * 842 / 8, 595, 842 / 8) for k in range(8)]
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"]
+    xobj = " ".join(f"/Im{i} {5 + i} 0 R" for i in range(len(pieces)))
+    content = "".join(f"q {w} 0 0 {h} {x} {y} cm /Im{i} Do Q\n" for i, (_, x, y, w, h) in enumerate(pieces)).encode()
+    objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << {xobj} >> >> /Contents 4 0 R >>".encode())
+    objs.append(b"<< /Length %d >>\nstream\n" % len(content) + content + b"endstream")
+    for pic, *_ in pieces:
+        raw = zlib.compress(pic.tobytes())
+        objs.append(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n"
+                    % (pic.width, pic.height, len(raw)) + raw + b"\nendstream")
+    out, offsets = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    with open(path, "wb") as fh:
+        fh.write(bytes(out))
 
 
 @pytest.mark.parametrize("layout", ["margins", "strips"])
