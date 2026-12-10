@@ -41,8 +41,13 @@ def find_tesseract():
     return _cmd or None
 
 
+def in_browser():
+    """True when the engine runs inside a browser or phone app (Pyodide), where the page does the OCR (Tesseract.js) and hands the result over."""
+    return sys.platform == "emscripten" or os.environ.get("STDCHECK_OCR_BROWSER") == "1"      # the variable lets the tests act as the browser
+
+
 def available():
-    return bool(find_tesseract())
+    return bool(find_tesseract()) or in_browser()
 
 
 CID_RE = re.compile(r"\(cid:\d+\)")
@@ -64,6 +69,38 @@ class UnreadableDocument(Exception):
     pass
 
 
+BROWSER_DIR = "/tmp/ocr"      # <sha1 of the PDF>/<page index>.tsv, written by the page (device.js)
+NEEDS_OCR = "NEEDS_OCR:"
+
+
+class NeedsOcr(UnreadableDocument):
+    """In the browser: these pages must be read by the page first (it OCRs them and asks again).  The message carries a marker the page looks for."""
+
+    def __init__(self, sha, pages):
+        self.sha, self.pages = sha, sorted(set(pages))
+        super().__init__(NEEDS_OCR + json.dumps({"sha": sha, "pages": self.pages}) + " Scanned pages are being read with OCR on this device.")
+
+
+def _browser_tsv_path(sha, index):
+    return os.path.join(os.environ.get("STDCHECK_OCR_BROWSER_DIR") or BROWSER_DIR, sha, f"{index}.tsv")
+
+
+def browser_tsv(path, index):
+    """The page's own OCR result (TSV text) for page `index` of the PDF at `path`, or None when it has not been made yet."""
+    from .browser_shim import pdf_sha1
+    f = _browser_tsv_path(pdf_sha1(path), index)
+    if not os.path.exists(f):
+        return None
+    with open(f, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def missing_in_browser(path, pages):
+    from .browser_shim import pdf_sha1
+    sha = pdf_sha1(path)
+    return sha, [n for n in pages if not os.path.exists(_browser_tsv_path(sha, n))]
+
+
 def _run(img_path):
     cmd = [find_tesseract(), img_path, "stdout", "-l", "eng", "--psm", "11", "--dpi", str(DPI), "tsv"]
     kw = {}
@@ -78,7 +115,7 @@ def _run(img_path):
 def diagnose():
     """What the app sees of Tesseract (shown at /api/ocr)."""
     cmd = find_tesseract()
-    out = {"found": bool(cmd), "path": cmd, "searched": [os.environ.get("TESSERACT_CMD") or "(TESSERACT_CMD not set)", "PATH", *_WIN_PATHS]}
+    out = {"found": bool(cmd), "browser_ocr": in_browser(), "path": cmd, "searched": [os.environ.get("TESSERACT_CMD") or "(TESSERACT_CMD not set)", "PATH", *_WIN_PATHS]}
     if cmd:
         kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
         try:
@@ -95,6 +132,13 @@ def diagnose():
 
 def ocr_words(page, dpi=DPI):
     """OCR one pdfplumber page -> [{"text", "x0","x1","top","bottom"}] in PDF points."""
+    if in_browser():
+        path = getattr(getattr(page.pdf, "stream", None), "name", None)
+        idx = getattr(getattr(page, "root_page", page), "page_number", 1) - 1
+        tsv = browser_tsv(path, idx) if path else None
+        if tsv is None:
+            raise NeedsOcr(*missing_in_browser(path, [idx]))
+        return parse_tsv(tsv, DPI)
     with tempfile.TemporaryDirectory() as td:
         p = os.path.join(td, "p.png")
         page.to_image(resolution=dpi).save(p)
@@ -212,6 +256,17 @@ class PageOCR:
         """OCR several pages at once: render here (one thread), run Tesseract in parallel processes."""
         todo = [n for n in pnos if str(n) not in self.cache]
         if not todo:
+            return
+        if in_browser():     # the page makes the OCR; ask for what is missing
+            path = pdf.stream.name
+            sha, missing = missing_in_browser(path, todo)
+            if missing:
+                raise NeedsOcr(sha, missing)
+            for i, n in enumerate(todo):
+                self.cache[str(n)] = parse_tsv(browser_tsv(path, n), DPI)
+                if progress:
+                    progress(i + 1, len(todo))
+            self.save()
             return
         with tempfile.TemporaryDirectory() as td, ThreadPoolExecutor(max_workers=_workers()) as ex:
             futs = {}

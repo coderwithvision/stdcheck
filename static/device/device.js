@@ -77,6 +77,78 @@
     }
   }
 
+
+  // ---- OCR of scanned pages (Tesseract.js, in this page) ----------------------------------------------------------------
+  // The engine asks for it by answering "NEEDS_OCR:{sha, pages}" (see stdcheck/ocr.py). The pages are drawn again at 300 dpi, read
+  // with the same settings as the server's Tesseract (English, sparse text), kept on this device, handed to the engine as TSV files,
+  // and the request is sent again.
+  const TESS = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+  const TSV_HEAD = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n";
+  let tessP = null;
+  function tesseractWorker() {
+    return tessP || (tessP = new Promise((ok, bad) => {
+      const s = document.createElement("script"); s.src = TESS; s.onload = ok; s.onerror = () => bad(new Error("The OCR library could not be downloaded. Check the internet connection."));
+      document.head.appendChild(s);
+    }).then(async () => {
+      const w = await Tesseract.createWorker("eng", 1, {});
+      await w.setParameters({tessedit_pageseg_mode: "11", user_defined_dpi: "300"});
+      return w;
+    }).catch(e => { tessP = null; throw e; }));
+  }
+  function ocrDb() {
+    return new Promise(ok => {
+      try {
+        const r = indexedDB.open("stdcheck_ocr", 1);
+        r.onupgradeneeded = () => r.result.createObjectStore("tsv");
+        r.onsuccess = () => ok(r.result); r.onerror = () => ok(null);
+      } catch (e) { ok(null); }
+    });
+  }
+  const dbGet = (db, k) => new Promise(ok => { if (!db) return ok(null); const q = db.transaction("tsv").objectStore("tsv").get(k); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); });
+  const dbPut = (db, k, v) => new Promise(ok => { if (!db) return ok(); const q = db.transaction("tsv", "readwrite").objectStore("tsv").put(v, k); q.onsuccess = q.onerror = () => ok(); });
+
+  function wantedOcr(res) {
+    if (!res.body || res.body.length > 300000) return [];
+    const txt = new TextDecoder().decode(res.body);
+    if (!txt.includes("NEEDS_OCR:")) return [];
+    const out = [];
+    for (const m of txt.matchAll(/NEEDS_OCR:(\{[^}]*\})/g)) { try { out.push(JSON.parse(m[1])); } catch (e) {} }
+    return out;
+  }
+  async function runOcr(fd, wanted) {
+    const db = await ocrDb(), lib = await pdfjs();
+    for (const [, v] of fd.entries()) {
+      if (!(v instanceof File) || !(v.type === "application/pdf" || /\.pdf$/i.test(v.name))) continue;
+      const bytes = new Uint8Array(await v.arrayBuffer()), sha = await sha1hex(bytes);
+      const w = wanted.filter(x => x.sha === sha);
+      if (!w.length) continue;
+      const pages = [...new Set(w.flatMap(x => x.pages))];
+      let pdf = null, canvas = null, k = 0;
+      for (const idx of pages) {
+        k++;
+        let tsv = await dbGet(db, sha + ":" + idx);
+        if (tsv == null) {
+          showToast("Reading " + v.name + " with OCR: page " + (idx + 1) + " (" + k + " of " + pages.length + ") · the first start downloads the OCR files");
+          const worker = await tesseractWorker();
+          if (!pdf) { pdf = await lib.getDocument({data: bytes.slice(), isEvalSupported: false}).promise; canvas = document.createElement("canvas"); }
+          const page = await pdf.getPage(idx + 1), vp = page.getViewport({scale: 300 / 72});
+          canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+          const ctx = canvas.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({canvasContext: ctx, viewport: vp}).promise;
+          const r = await worker.recognize(canvas, {}, {tsv: true});
+          tsv = r.data.tsv || "";
+          if (!/^level\t/.test(tsv)) tsv = TSV_HEAD + tsv;
+          await dbPut(db, sha + ":" + idx, tsv);
+          page.cleanup();
+        }
+        const bytesOut = new TextEncoder().encode(tsv);
+        await call({type: "write", path: `/tmp/ocr/${sha}/${idx}.tsv`, bytes: bytesOut}, [bytesOut.buffer]);
+      }
+      if (pdf) await pdf.destroy();
+      if (canvas) canvas.width = canvas.height = 1;
+    }
+  }
+
   // ---- fetch("/api/...") is answered here ---------------------------------------------------------------------------
   let timing = "", started = 0;
   async function deviceFetch(url, init) {
@@ -88,15 +160,25 @@
     let body = null, ctype = headers["content-type"] || null;
     busy++; busySince = busy === 1 ? Date.now() : busySince;
     try {
-      if (init.body instanceof FormData) {
+      const fd = init.body instanceof FormData ? init.body : null;
+      if (fd) {
         const t0 = Date.now();
-        await preparePdfs(init.body);
+        await preparePdfs(fd);
         timing = "drawing the page pictures took " + Math.round((Date.now() - t0) / 1000) + " s";
         showToast("Processing on this device…");
-        const rq = new Request("http://device.local/", {method: "POST", body: init.body});
-        ctype = rq.headers.get("content-type"); body = new Uint8Array(await rq.arrayBuffer());
       } else if (typeof init.body === "string") { body = new TextEncoder().encode(init.body); }
-      const res = await call({type: "request", method, path: url, ctype, body, headers}, body ? [body.buffer] : []);
+      let res;
+      for (let attempt = 0; ; attempt++) {
+        if (fd) {                                                     // rebuilt for every try: the bytes are handed over to the engine
+          const rq = new Request("http://device.local/", {method: "POST", body: fd});
+          ctype = rq.headers.get("content-type"); body = new Uint8Array(await rq.arrayBuffer());
+        }
+        res = await call({type: "request", method, path: url, ctype, body, headers}, body ? [body.buffer] : []);
+        const wanted = fd && attempt < 3 ? wantedOcr(res) : [];
+        if (!wanted.length) break;
+        await runOcr(fd, wanted);
+        showToast("Processing on this device…");
+      }
       const h = new Headers(); for (const [k, v] of res.headers) h.append(k, v);
       return new Response(res.status === 204 || res.status === 304 ? null : res.body, {status: res.status, headers: h});
     } finally {

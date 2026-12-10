@@ -54,7 +54,7 @@ This file records what is built, what is next, and the design hooks already in p
 
 ## Known limitations
 
-* Scanned / unmapped-font PDFs need Tesseract OCR installed (see README); without it they are refused. OCR can misread characters and is weaker on borderless tables and figure labels.
+* Scanned / unmapped-font PDFs need Tesseract OCR installed (see README); without it they are refused. In the on-device mode the page does the OCR itself (Tesseract.js, `static/device/device.js`; the engine asks for pages with `NEEDS_OCR:` and `stdcheck/ocr.py` reads the TSV files it writes to `/tmp/ocr/<sha1>/<page>.tsv`). OCR can misread characters and is weaker on borderless tables and figure labels.
 * Word files that use automatic numbering lose their clause numbers (python-docx cannot read them); a warning is shown. A PDF export avoids this.
 * PDF layout (two-column, tables, figures) is handled by `stdcheck/pdflayout.py`; remaining gaps:
   * a table whose page has no caption (e.g. IS 13450 Table EE.1, continued on a caption-less page) is reported as "not found";
