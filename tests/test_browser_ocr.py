@@ -127,3 +127,12 @@ def test_a_scan_with_margins_is_read_completely_by_ocr(tmp_path, monkeypatch):
     blocks, warns = extract_blocks(p, None)
     text = " ".join(str(b.get("text", "")) for b in blocks)
     assert "SCOPE" in text and "Portland" in text and any("OCR" in w for w in warns)
+
+
+def test_a_document_with_no_text_at_all_is_sent_to_ocr_whatever_its_pages_hold(browser, tmp_path):
+    p = tmp_path / "blank.pdf"                               # no text, no pictures: nothing tells what the pages are, so they are all read with OCR
+    body = (b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>\nendobj\ntrailer\n<< /Root 1 0 R /Size 4 >>\n%%EOF\n")
+    p.write_bytes(body)
+    with pytest.raises(ocr.NeedsOcr):
+        pdflayout.analyse_pdf(str(p))

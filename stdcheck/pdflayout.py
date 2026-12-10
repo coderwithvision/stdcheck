@@ -1234,7 +1234,7 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False, max_pag
         if n and sum(1 for pg in all_pages if len([c for c in pg.chars if c.get("text") is not None]) < 5) > 0.7 * n:
             # (almost) no text on any page, whatever the pictures look like: the document is a scan of some kind - read all of it with OCR
             for i, pg in enumerate(all_pages):
-                if not problems[i] and len([c for c in pg.chars if c.get("text") is not None]) < 5 and (pg.images or pg.curves or pg.rects or pg.lines):
+                if not problems[i] and len([c for c in pg.chars if c.get("text") is not None]) < 5:
                     problems[i] = "scan"
         bad = [i for i, v in problems.items() if v]
         reader = None
@@ -1331,9 +1331,13 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False, max_pag
                 total_chars += len(s.text)
                 sizes[s.size] += len(s.text)
         if total_chars < 80:
+            raw_chars = sum(len([c for c in pg.chars if c.get("text") is not None]) for pg in all_pages)
             raise ValueError(
-                "This PDF has no extractable text layer (it looks scanned). OCR is on the roadmap; "
-                "for now please upload a text-based PDF or a DOCX."
+                "No readable text was found in this PDF"
+                + (" (OCR was tried and found none)" if reader is not None else (" and OCR is not available here" if not _ocr.available() else ""))
+                + f". Pages: {n}; text characters in the file: {raw_chars}; characters left after removing headers, footers and watermarks: {total_chars}; "
+                f"pages with pictures: {sum(1 for pg in all_pages if pg.images)}; pages sent to OCR: {len(bad)}. "
+                "If the pages are pictures, upload a clearer scan; if it should have text, send this message to the developer."
             )
         body_size = sizes.most_common(1)[0][0]
 
