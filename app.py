@@ -26,6 +26,11 @@ MONTH_NAMES = ["", "January", "February", "March", "April", "May", "June", "July
 
 
 # ---- sign-in (online version; off when FIREBASE_PROJECT_ID is not set) -----------------------------------------------
+def _build():
+    """The short id of the published change (Render sets RENDER_GIT_COMMIT), so a screen shows exactly which code is running."""
+    return (os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("GIT_COMMIT") or "local")[:7]
+
+
 _OPEN = ("/api/version", "/api/config", "/api/session", "/api/app-exchange")
 
 
@@ -265,7 +270,7 @@ def _stage_summary(pid, doc):
 
 @app.route("/")
 def index():
-    return render_template("index.html", ai_enabled=bool(get_provider()), version=f"{__version__} (extraction rev {EXTRACT_REV})")
+    return render_template("index.html", ai_enabled=bool(get_provider()), version=f"{__version__} (extraction rev {EXTRACT_REV}) · build {_build()}")
 
 
 @app.after_request
@@ -283,7 +288,7 @@ def api_ocr():
 
 @app.route("/api/version")
 def api_version():
-    return jsonify(version=__version__, extract_rev=EXTRACT_REV, file=os.path.abspath(__file__))
+    return jsonify(version=__version__, extract_rev=EXTRACT_REV, build=_build(), file=os.path.abspath(__file__))
 
 
 @app.route("/api/projects", methods=["GET", "POST"])
