@@ -1231,6 +1231,11 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False, max_pag
             problems[i] = _ocr.page_problem(pg)
             if lean:
                 _release(pg)                 # read one page, let go of its characters: they are parsed again when the page is worked on
+        if n and sum(1 for pg in all_pages if len([c for c in pg.chars if c.get("text") is not None]) < 5) > 0.7 * n:
+            # (almost) no text on any page, whatever the pictures look like: the document is a scan of some kind - read all of it with OCR
+            for i, pg in enumerate(all_pages):
+                if not problems[i] and len([c for c in pg.chars if c.get("text") is not None]) < 5 and (pg.images or pg.curves or pg.rects or pg.lines):
+                    problems[i] = "scan"
         bad = [i for i, v in problems.items() if v]
         reader = None
         if bad and _ocr.available():

@@ -62,6 +62,12 @@ def page_problem(page):
     big = [im for im in page.images if (im["x1"] - im["x0"]) > 0.8 * page.width and (im["bottom"] - im["top"]) > 0.8 * page.height]
     if big:                                   # a picture of the whole page: a scan, whatever hidden text rides on it
         return "scan"
+    # a scan made of strips or tiles, or a picture with margins: no single image fills the page, but together they cover it
+    W, H = float(page.width), float(page.height)
+    area = sum(max(0.0, min(im["x1"], W) - max(im["x0"], 0.0)) * max(0.0, min(im["bottom"], H) - max(im["top"], 0.0)) for im in page.images)
+    cover = area / (W * H) if W and H else 0.0
+    if (cover >= 0.5 and n < 40) or (n < 10 and cover >= 0.1):
+        return "scan"
     return None
 
 
