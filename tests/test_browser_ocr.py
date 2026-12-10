@@ -70,7 +70,7 @@ def test_page_side_asks_again_after_ocr_and_keeps_results():
 
 
 # ---- scans that are not one page-sized picture --------------------------------------------------------------------------
-def _scan_pdf(path, layout):
+def _scan_pdf(path, layout, stamp=False):
     """A made-up scanned standard page: text drawn into a picture, placed on the page as one picture with margins or in strips.
     The PDF is written by hand (no PDF library needed): grey pictures, deflate-compressed."""
     import zlib
@@ -92,7 +92,9 @@ def _scan_pdf(path, layout):
     objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"]
     xobj = " ".join(f"/Im{i} {5 + i} 0 R" for i in range(len(pieces)))
     content = "".join(f"q {w} 0 0 {h} {x} {y} cm /Im{i} Do Q\n" for i, (_, x, y, w, h) in enumerate(pieces)).encode()
-    objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << {xobj} >> >> /Contents 4 0 R >>".encode())
+    if stamp:                                                # a licence line printed as real text over the picture
+        content += b"BT /F1 10 Tf 40 830 Td (Free Standard provided by BIS via BSB Edge Private Limited to a licensed reader, address 10.0.0.1.) Tj ET\n"
+    objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << {xobj} >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents 4 0 R >>".encode())
     objs.append(b"<< /Length %d >>\nstream\n" % len(content) + content + b"endstream")
     for pic, *_ in pieces:
         raw = zlib.compress(pic.tobytes())
@@ -109,10 +111,10 @@ def _scan_pdf(path, layout):
         fh.write(bytes(out))
 
 
-@pytest.mark.parametrize("layout", ["margins", "strips"])
-def test_scans_that_are_not_one_page_sized_picture_are_still_sent_to_ocr(layout, browser, tmp_path):
-    p = str(tmp_path / f"scan_{layout}.pdf")
-    _scan_pdf(p, layout)
+@pytest.mark.parametrize("layout,stamp", [("margins", False), ("strips", False), ("strips", True)])
+def test_scans_that_are_not_one_page_sized_picture_are_still_sent_to_ocr(layout, stamp, browser, tmp_path):
+    p = str(tmp_path / f"scan_{layout}_{stamp}.pdf")
+    _scan_pdf(p, layout, stamp)
     with pytest.raises(ocr.NeedsOcr) as e:                  # asked for OCR, not "no text layer"
         pdflayout.analyse_pdf(p)
     assert e.value.pages == [0]

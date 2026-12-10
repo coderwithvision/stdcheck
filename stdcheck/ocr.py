@@ -66,7 +66,8 @@ def page_problem(page):
     W, H = float(page.width), float(page.height)
     area = sum(max(0.0, min(im["x1"], W) - max(im["x0"], 0.0)) * max(0.0, min(im["bottom"], H) - max(im["top"], 0.0)) for im in page.images)
     cover = area / (W * H) if W and H else 0.0
-    if (cover >= 0.5 and n < 40) or (n < 10 and cover >= 0.1):
+    # (a licence stamp such as "Free Standard provided by BIS ..." is real text laid over the picture: it does not make the page a text page)
+    if cover >= 0.8 or (cover >= 0.5 and n < 40) or (n < 10 and cover >= 0.1):
         return "scan"
     return None
 
