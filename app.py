@@ -11,7 +11,7 @@ from flask import Flask, abort, g, jsonify, make_response, redirect, render_temp
 from werkzeug.utils import secure_filename
 
 from stdcheck import browser_shim
-from stdcheck import access, auth, equipment, classify, cloud, exporters, model, objectify, referred, references, report_eval, store
+from stdcheck import access, auth, usage, equipment, classify, cloud, exporters, model, objectify, referred, references, report_eval, store
 from stdcheck.config import stage_color
 from stdcheck.ai import get_provider
 from stdcheck.amendment_parser import parse_amendment, reparse_instruction
@@ -180,6 +180,14 @@ def api_access():
     except Exception as e:
         return jsonify(error=f"The list could not be saved ({e.__class__.__name__}: {e})."), 500
     return jsonify(ok=True, owners=sorted(access.owners()), testers=access.testers(), **access.status())
+
+
+@app.route("/api/usage")
+def api_usage():
+    """How much of Firestore's free daily allowance this server has used (owners; anyone when sign-in is off)."""
+    if auth.enabled() and (not g.user or not access.is_owner(g.user["email"])):
+        return jsonify(error="Only an owner can see the usage meter."), 403
+    return jsonify(usage.snapshot())
 
 
 @app.route("/api/session", methods=["GET", "POST", "DELETE"])

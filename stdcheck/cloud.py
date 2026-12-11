@@ -30,6 +30,8 @@ import zlib
 
 import jwt
 
+from stdcheck import usage
+
 log = logging.getLogger("stdcheck.cloud")
 CHUNK = 200_000                  # bytes per Firestore document (after compression)
 SKIP_TOP = {"outputs"}           # exports are rebuilt on demand
@@ -105,6 +107,8 @@ class FirestoreREST:
         return last
 
     def _check(self, r, ok=(200,)):
+        if r.status_code == 429:
+            usage.mark_limit_hit()
         if r.status_code not in ok:
             raise RuntimeError(f"Firestore {r.status_code}: {r.text[:300]}")
         return r
@@ -119,6 +123,8 @@ class FirestoreREST:
                 body.append({"delete": f"{self.root}/{w[1]}"})
         if body:
             self._check(self._call("POST", f"{self.base}{self.root}:commit", json={"writes": body}))
+            for w in writes:                                    # counted only once Firestore has accepted them
+                usage.record("writes" if w[0] == "set" else "deletes", 1, w[1])
 
     def list_docs(self, collection):
         out, token = [], None
@@ -128,6 +134,7 @@ class FirestoreREST:
             if r.status_code == 404:
                 return out
             j = self._check(r).json()
+            usage.record("reads", max(1, len(j.get("documents", []))), collection)
             for d in j.get("documents", []):
                 out.append((d["name"].rsplit("/", 1)[1], {k: _dec(v) for k, v in d.get("fields", {}).items()}))
             token = j.get("nextPageToken")
@@ -137,6 +144,8 @@ class FirestoreREST:
     def batch_get(self, paths):
         r = self._check(self._call("POST", f"{self.base}{self.root}:batchGet", json={"documents": [f"{self.root}/{p}" for p in paths]}))
         got = {}
+        for p in paths:
+            usage.record("reads", 1, p)
         for item in r.json():
             if "found" in item:
                 d = item["found"]

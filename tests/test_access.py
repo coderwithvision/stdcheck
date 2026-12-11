@@ -129,3 +129,14 @@ def test_other_database_errors_are_still_reported(on):
     mem.commit = lambda w: (_ for _ in ()).throw(RuntimeError("Firestore 500: boom"))
     with pytest.raises(RuntimeError):
         access.add("x.y@example.org", by="boss@example.com")
+
+
+def test_usage_meter_is_for_owners_only(on):
+    c = A.app.test_client()
+    assert c.get("/api/usage").status_code == 401
+    login(c, "boss@example.com", "u1")
+    assert c.get("/api/usage").status_code == 200
+    access.add("t.tester@gmail.com", by="boss@example.com")
+    c2 = A.app.test_client()
+    login(c2, "t.tester@gmail.com", "u2")
+    assert c2.get("/api/usage").status_code == 403

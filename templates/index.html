@@ -134,6 +134,7 @@
   <span id="ai" class="pill" style="background:rgba(255,255,255,.2)">{{ 'AI fallback: on' if ai_enabled else 'AI fallback: off (rules only)' }}</span>
   <a id="modepill" class="pill" href="/device" title="Read the documents on this phone instead of the server (slower, the app must stay open)" style="background:rgba(255,255,255,.2);color:#fff;text-decoration:none;display:none">Processing on the server · switch to this device</a>
   <span id="cloudpill" class="pill" style="background:rgba(255,255,255,.2);display:none"></span>
+  <span id="usagepill" class="pill" style="background:rgba(255,255,255,.2);display:none;cursor:pointer" title="Database usage today"></span>
   <select id="proj"></select><button id="newproj">New project</button><span id="who" style="font-size:12px;opacity:.85"></span><button id="accessbtn" style="display:none">Access</button><button id="signout" style="display:none">Sign out</button>
 </header>
 <div id="accessbox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:60;align-items:center;justify-content:center;padding:20px">
@@ -144,6 +145,14 @@
     <div id="acc_msg" style="min-height:18px;font-size:13px;color:#b00020;margin-bottom:6px"></div>
     <div id="acc_list" style="font-size:14px"></div>
     <div style="text-align:right;margin-top:12px"><button id="acc_close">Close</button></div>
+  </div>
+</div>
+<div id="usagebox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:60;align-items:center;justify-content:center;padding:20px">
+  <div style="background:#fff;border-radius:12px;padding:20px 22px;max-width:520px;width:100%;max-height:85vh;overflow:auto">
+    <h2 style="margin:0 0 4px">Database usage today</h2>
+    <p id="us_note" style="color:#666;margin:0 0 12px;font-size:13px"></p>
+    <div id="us_body" style="font-size:14px"></div>
+    <div style="text-align:right;margin-top:12px"><button id="us_close">Close</button></div>
   </div>
 </div>
 <div id="login" style="display:none;position:fixed;inset:0;background:#f3f5f9;z-index:50;align-items:center;justify-content:center;padding:20px">
@@ -856,7 +865,35 @@ $("#acc_close").onclick = () => { $("#accessbox").style.display = "none"; };
 $("#acc_add").onclick = () => accessCall("POST", {email: $("#acc_email").value, note: $("#acc_note").value});
 $("#acc_email").onkeydown = e => { if (e.key === "Enter") $("#acc_add").click(); };
 // ---- sign-in (only when the server has sign-in switched on) ----
+// ---- usage meter (owners): how much of Firestore's free daily allowance StdCheck has used ----
+const COLORS = {ok:"#1b6e3c", mid:"#a06a00", high:"#c4510a", full:"#b00020"};
+const KIND = {writes:"Writes", reads:"Reads", deletes:"Deletes"};
+async function usageStatus(open) {
+  if (!window.__isOwner) { $("#usagepill").style.display = "none"; return; }
+  try {
+    const r = await fetch("/api/usage"); if (!r.ok) return; const u = await r.json(); const el = $("#usagepill");
+    if (!u.enabled) { el.style.display = "none"; if (open) { $("#us_note").textContent = "The online database is not switched on, so there is nothing to measure."; $("#us_body").innerHTML = ""; $("#usagebox").style.display = "flex"; } return; }
+    const w = u.meters.reduce((a, m) => m.pct > a.pct ? m : a, u.meters[0]);
+    el.style.display = ""; el.style.background = COLORS[u.level]; el.textContent = u.level === "full" ? "Database limit reached" : `Database ${w.pct}%`;
+    el.title = `${KIND[w.kind]} used today: ${w.used.toLocaleString()} of ${w.limit.toLocaleString()}`;
+    window.__usage = u;
+    if (open) drawUsage(u);
+  } catch (e) {}
+}
+function drawUsage(u) {
+  $("#us_note").textContent = `Firestore free allowance for ${u.day} (Pacific time). It resets at ${u.resets}. ${u.note}`;
+  const bar = m => `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between"><b>${KIND[m.kind]}</b><span>${m.used.toLocaleString()} / ${m.limit.toLocaleString()} (${m.pct}%)</span></div>
+    <div style="background:#e8ebf0;border-radius:6px;height:10px;overflow:hidden"><div style="width:${Math.min(100, m.pct)}%;height:100%;background:${m.pct >= 100 ? COLORS.full : m.pct >= 80 ? COLORS.high : m.pct >= 50 ? COLORS.mid : COLORS.ok}"></div></div></div>`;
+  const rows = Object.entries(u.by).map(([a, v]) => `<tr><td style="padding:3px 10px 3px 0">${esc(a)}</td><td>${v.writes.toLocaleString()}</td><td>${v.reads.toLocaleString()}</td><td>${v.deletes.toLocaleString()}</td></tr>`).join("");
+  $("#us_body").innerHTML = (u.limit_hit ? `<div style="background:#fdecea;color:#b00020;padding:8px 10px;border-radius:8px;margin-bottom:8px">Firestore refused a call today (${esc(u.limit_hit)}): the shared daily allowance is used up. Project saving is paused and tester changes are kept on the server until it resets.</div>` : "")
+    + u.meters.map(bar).join("")
+    + `<table style="margin-top:10px;font-size:13px;border-collapse:collapse"><tr style="color:#666"><td style="padding-right:10px">Where it went</td><td style="padding-right:10px">writes</td><td style="padding-right:10px">reads</td><td>deletes</td></tr>${rows}</table>`;
+  $("#usagebox").style.display = "flex";
+}
+$("#usagepill").onclick = () => usageStatus(true);
+$("#us_close").onclick = () => { $("#usagebox").style.display = "none"; };
 async function cloudStatus() {
+  usageStatus();
   try {
     const c = await (await fetch("/api/cloud")).json(); const el = $("#cloudpill");
     if (!c.enabled) { el.style.display = c.error ? "" : "none"; el.textContent = c.error ? "Cloud save: key problem" : ""; el.title = c.error || ""; return; }
@@ -930,7 +967,7 @@ async function startSession(user) {
   openApp(j.user);
 }
 function openApp(user) {
-  $("#login").style.display = "none"; $("#who").textContent = user.email; $("#signout").style.display = ""; $("#accessbtn").style.display = user.owner ? "" : "none";
+  $("#login").style.display = "none"; $("#who").textContent = user.email; $("#signout").style.display = ""; $("#accessbtn").style.display = user.owner ? "" : "none"; window.__isOwner = !!user.owner;
   loadProjects(); cloudStatus();
 }
 async function firebaseAuth(cfg) {
@@ -943,7 +980,7 @@ async function firebaseAuth(cfg) {
 async function boot() {
   let cfg = {auth:false};
   try { cfg = await (await fetch("/api/config")).json(); } catch(e) {}
-  if (!cfg.auth) { loadProjects(); cloudStatus(); return; }
+  if (!cfg.auth) { window.__isOwner = true; loadProjects(); cloudStatus(); return; }
   // Already signed in (a session cookie, e.g. handed over from the phone's browser): no Google step is needed.
   try {
     const s = (await (await fetch("/api/session")).json()).user;

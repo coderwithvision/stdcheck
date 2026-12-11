@@ -162,3 +162,8 @@ the one expected next); running print codes in the footer ("2116 BIS/07-4"); a r
 ## Editions of referred standards
 A newer edition of a referred standard always governs, even if the citing standard still names the old one (the two are rarely revised together).
 The edition you upload is the one used; the Stage 3 banner and the requests table say when it is newer than the cited one, and warn when it is older.
+
+## Usage meter
+Owners see a "Database NN%" pill in the header (click for details): StdCheck's own Firestore reads, writes and deletes today against the free
+allowance (50,000 / 20,000 / 20,000 a day, reset at midnight Pacific time). It counts only this server's calls; the Life app shares the same
+allowance, so "Database limit reached" appears whenever Firestore refuses a call, whatever the counts. Code: `stdcheck/usage.py`, `/api/usage`.
