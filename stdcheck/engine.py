@@ -508,6 +508,21 @@ class Engine:
         key = t.get("key")
         if not key:
             raise AmendError("The clause to substitute could not be identified.")
+        if t.get("title") and kind == "clause":                 # "(Page 2, clause 10, Title) - Substitute the following for the existing: 'NEW TITLE'."
+            heads = [r for r in self.clause_rows(key, own_only=True) if r["type"] == "heading" and not model.row_deleted(r)]
+            if not heads:
+                raise AmendError(f"The title of clause {key} was not found.")
+            new_title = " ".join(b["text"] for b in content if b["kind"] == "text").strip()
+            new_title = re.sub(r"^[\u2018\u201c'\"]\s*|\s*[\u2019\u201d'\"]+\s*\.?\s*$", "", new_title)
+            new_title = re.sub(r"^" + re.escape(str(key)) + r"\s+(?=\S)", "", new_title)
+            o = heads[0]
+            old_vis = model.visible_text(o)
+            for sg in o["segments"]:
+                if sg["deleted_by"] is None:
+                    sg["deleted_by"] = amd
+            o["segments"].append(model.seg(new_title, added_by=amd))
+            self._change(o, amd, "substituted", f"'{old_vis}' replaced")
+            return [o["uid"]], "title substituted"
         if kind == "note":
             scope_old = [r for r in self.rows if r["kind"] == "note" and r["key"] == key]
         else:

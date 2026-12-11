@@ -43,8 +43,8 @@ def _ocr_clean(t):
     """Scanned amendment sheets: OCR turns brackets, quotes and dashes into look-alikes.  Repair them on instruction lines only."""
     t = t.strip()
     t = re.sub(r"^[{|]\s*(?=(?:Pages?|Pg\.?)\s*\d)", "(", t, flags=re.I)                    # {Page 4, ...)  |Page 4
-    t = re.sub(r"^(\(\s*(?:Pages?|Pg\.?)\s*\d[^()]{0,120}?)\s*[\]}|](?=\s*[\u2014\u2013\-~_=:])", r"\1)", t, flags=re.I)   # (Page 4, clause 2]  -
-    t = re.sub(r"^(\(\s*(?:Pages?|Pg\.?)\s*\d[^()]{0,120}?\))\s*(?:--+|~+|_+|=+|\u2014\u2014+)\s*", "\\1 \u2014 ", t, flags=re.I)
+    t = re.sub(r"^(\(\s*(?:Pages?|Pg\.?)\s*\d[^()]{0,120}?)\s*[\]}|](?=\s*[\u2012\u2013\u2014\u2015\u2212\-~_=:])", r"\1)", t, flags=re.I)   # (Page 4, clause 2]  -
+    t = re.sub(r"^(\(\s*(?:Pages?|Pg\.?)\s*\d[^()]{0,120}?\))\s*(?:--+|~+|_+|=+|[\u2014\u2015]{2,})\s*", "\\1 \u2014 ", t, flags=re.I)
     t = re.sub(r"(?:(?<![\w,])(?:,,|``|\u2018\u2018|\u201a\u201a)(?=\w))", "\u2018", t)                    # ,,28 days  ``x -> opening quote (not a subscript "t,,")
     t = re.sub(r"(?:'\s?'|\u2019\u2019)", "\u2019", t)                                             # ''  -> closing quote
     t = re.sub(r"\b(Add|Insert|Substitute|Delete|Omit|Replace)[-~_](?:t?he)\b", r"\1 the", t)             # Add-he following -> Add the following
@@ -128,9 +128,9 @@ def _split_header(line):
                 dm = re.match(r"\s?\)", line[i + 1:]) if ch == ")" else None
                 if dm and re.search(r"[A-Za-z\d]\s*$", line[1:i]):             # '(Page 2, Table 1, Sl No. x)) Insert': the ')' of 'x)' and the closing one
                     i += dm.end()
-                return line[1:i].strip(), re.sub(r"^[\s\u2014\u2013:\-~_=]+", "", line[i + 1:]).strip()
+                return line[1:i].strip(), re.sub(r"^[\s\u2012\u2013\u2014\u2015\u2212:\-~_=]+", "", line[i + 1:]).strip()
     # unbalanced: OCR lost or changed the closing bracket ("(Page 49, clause 26.5.3.2 (c) (2), last line | - Substitute ...")
-    m = re.search(r"\s*[|\]}]?\s*[\u2014\u2013\-~]+\s*(?=(?:" + _VERBS + r")\b)", line)
+    m = re.search(r"\s*[|\]}]?\s*[\u2012\u2013\u2014\u2015\u2212\-~]+\s*(?=(?:" + _VERBS + r")\b)", line)
     if m:
         return line[:m.start()].strip("()[]{} |"), line[m.end():].strip()
     m = re.search(r"[\s,](?=(?:Substitute|Insert|Add|Delete|Omit|Remove|Renumber|Replace|Number)\b)", line[1:])
@@ -143,7 +143,7 @@ def _open_quotes(text):
     return len(re.findall("[‘“]", text)) - len(re.findall("[’”]", text)) > 0
 
 
-_EMBEDDED_HDR = re.compile(r"(?<=[.\u2019'\s])(?=[\[({]\s*Pages?\s+\d+[^\[\](){}]{0,100}(?:\([^()]{0,12}\)[^\[\](){}]{0,30})*[\])}|]\s*[\u2014\u2013\-])", re.I)
+_EMBEDDED_HDR = re.compile(r"(?<=[.\u2019'\s])(?=[\[({]\s*Pages?\s+\d+[^\[\](){}]{0,100}(?:\([^()]{0,12}\)[^\[\](){}]{0,30})*[\])}|]\s*[\u2012\u2013\u2014\u2015\u2212\-])", re.I)
 
 
 def _split_embedded_headers(blocks):
@@ -173,6 +173,12 @@ def split_units(blocks):
         t = b["text"].strip()
         if not t:
             continue
+        if re.fullmatch(r"\(\s*[A-Z]{2,5}\s*\d{1,3}\s*\)|Publication\b[^.]{0,60}\bBIS\b.{0,40}|Price\s+Group\s*\d+", t):
+            continue                                          # "(MTD 07)", "Publication, BIS, New Delhi": the printer's line at the end of the sheet, not an instruction or its text
+        t3 = re.sub(r"(?<=[\u2019\u201d'\".])\s*\(\s*[A-Z]{2,5}\s*\d{1,3}\s*\)\s*$", "", t)      # the committee code glued to the end of the last line: "... in \u03a9.\u2019 (MTD 07)"
+        if t3 != t:
+            t = t3
+            b = {**b, "text": t}
         if HDR_START.match(t) or VERB_START.match(t) or re.match(r"^[{|]\s*(?:Pages?|Pg)", t, re.I):
             t = _ocr_clean(t)
             b = {**b, "text": t}
@@ -262,6 +268,8 @@ def parse_target(header):
     clean = re.sub(r"(?<=\d)(?:,\.|\.,|,|\.\.)(?=\d)", ".", clean)           # 5.5,.2  5,2.1.3  ->  5.5.2  5.2.1.3
     clean = re.sub(r"(?<=[A-Z])[~\u2014\u2013](?=\d)", "-", clean)            # G~1.1 -> G-1.1
     t = parse_node_ref(clean) or {"kind": None}
+    if t.get("kind") == "clause" and t.get("key") and re.search(r"(?:,|\()\s*(?:the\s+)?(?:title|heading)\s*\)?\s*$", header.strip(), re.I):
+        t["title"] = True                      # "(Page 2, clause 10, Title)": only the heading of the clause changes
     ln = re.search(r"\bline\s*(\d+)", header, re.I)
     if ln:
         t["line"] = int(ln.group(1))
@@ -466,6 +474,10 @@ def _parse_instruction(unit, idx):
     if m:
         return done("insert_text", new=m.group("new"), pos="end", anchor="", target=parse_node_ref(m.group("where") or ""))
 
+    # ---- "Insert Annex C after Annex B:" / "Insert Table 5 after Table 4:" - the new part follows in the text below
+    m = re.match(r"^(?:Add|Insert|Include|Introduce)\s+(?:a\s+)?(?:new\s+)?(?P<kind>annex|clause|sub-?clause|table|figure|note)\s+(?P<label>[A-Z]?[-.]?\d*[A-Z]?(?:\.\d+)*)\s+(?P<pos>after|before)\s+(?P<anchor>.+)$", h, re.I)
+    if m and (tail.strip() or unit["blocks"]):
+        h = f"Insert the following {m.group('kind')} {m.group('label')} {m.group('pos')} {m.group('anchor')}".replace("  ", " ")
     # ---- add / insert a new node
     m = re.match(r"^(?:Add|Insert|Include|Introduce)\s+(?:the\s+following|following)\s+(?:new\s+)?(?:entr(?:y|ies)|IS\s+No\.?s?\.?(?:\s+and\s+(?:their|its)\s+titles?)?)\s*$", re.sub(r"\bNo\.?(?=\s*(?:and|$))", "No", h), re.I)
     if m and target.get("kind") == "annex":
