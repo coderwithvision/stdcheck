@@ -59,3 +59,31 @@ def test_committee_drop_ignores_chemical_composition_heading():
     pages = [segs]
     assert extract._drop_committee(pages) == []
     assert len(pages[0]) == 2
+
+
+def test_edition_note_newer_uploaded_edition_is_used_older_is_flagged():
+    k, t = referred.edition_note(["1978"], "IS 5484 : 2023")
+    assert k == "newer" and "2023" in t and "1978" in t
+    k, t = referred.edition_note(["2023"], "IS 5484 : 1978")
+    assert k == "older" and "upload" in t
+    assert referred.edition_note(["2023"], "IS 5484 : 2023") == ("", "")
+    assert referred.edition_note([], "IS 5484 : 2023") == ("", "")
+    assert referred.edition_note(["1978"], "IS 5484") == ("", "")
+
+
+def test_insertion_names_the_edition_actually_used():
+    import copy
+    from test_referred import build, SUBS
+    saved = SUBS["IS_456"]["meta"]["master_id"]
+    try:
+        d = build(3, amds=False)
+        base = [r for r in d["rows"] if r.get("banner") and r.get("origin_std") == "IS 456"][0]
+        assert "2000" in base["segments"][0]["text"] and not any("edition" in i for i in d["insertions"])
+        SUBS["IS_456"]["meta"]["master_id"] = "IS 456 : 2099"
+        d = build(3, amds=False)
+        ins = [i for i in d["insertions"] if i["std"] == "IS 456"][0]
+        banner = [r for r in d["rows"] if r.get("banner") and r.get("origin_std") == "IS 456"][0]
+        assert "2099" in banner["segments"][0]["text"]
+        assert ("edition" in ins) == (bool(d["references"]["IS 456"]["years"]) and "2099" > max(d["references"]["IS 456"]["years"]))
+    finally:
+        SUBS["IS_456"]["meta"]["master_id"] = saved

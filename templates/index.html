@@ -758,6 +758,7 @@ function renderReferred(e) {
     const lb = r.lib || {}, up = lb.status === "uploaded", mode = lb.mode || "auto";
     return `<tr><td>${esc(r.std)}${r.years.length ? " (" + r.years.join(", ") + ")" : ""}</td><td>${needHtml(r)}</td><td style="min-width:380px">${citesHtml(r.cited_in)}</td>
       <td><span class="pill ${STATE_PILL[r.state]||""}">${r.state}</span>${up ? "<br>" + esc(lb.filename || "") + " <button class='link' onclick=\"rmRef('" + r.slug + "'," + k + ")\">remove</button>" : ""}
+        ${r.edition_note ? `<div style="font-size:12px;color:${r.edition_kind==="older" ? "#b00020" : "#1b6e3c"}">${esc(r.edition_note)}</div>` : ""}
         ${(lb.warnings||[]).map(w => `<div style="font-size:12px;color:#7f6000">${esc(w)}</div>`).join("")}</td>
       <td><input type="file" accept=".pdf,.docx,.txt,.md" onchange="upRef('${r.slug}', ${esc(JSON.stringify(r.std)).replace(/'/g, "&#39;")}, ${k}, this)"><br>
         <select class="sm" onchange="setMode('${r.slug}', ${esc(JSON.stringify(r.std)).replace(/'/g, "&#39;")}, ${k}, this.value)">

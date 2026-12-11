@@ -63,6 +63,33 @@ def amd_labels(a):
     return {"label": f"{base} ({when})", "short": f"Amd {n} ({when_s})" if n else f"{a.get('filename', 'amd')} ({when_s})"}
 
 
+_YEAR = re.compile(r"[:\s](?P<y>(?:19|20)\d{2})\s*$")
+
+
+def edition_year(text):
+    """Year of the edition printed in 'IS 5484 : 2023' (None when there is none)."""
+    m = _YEAR.search((text or "").strip())
+    return m.group("y") if m else None
+
+
+def edition_note(cited_years, uploaded_id):
+    """What to tell the person when the uploaded edition is not the one the citing standard names.
+    Returns (kind, text): kind is 'newer' (uploaded is newer: it is used, as the newer edition governs even if the citing
+    standard has not been updated yet), 'older' (uploaded is older than the one cited: check for a newer one) or ''."""
+    up = edition_year(uploaded_id)
+    cited = sorted({str(y) for y in (cited_years or []) if y})
+    if not up or not cited:
+        return "", ""
+    latest = cited[-1]
+    if up > latest:
+        return "newer", (f"the citing standard names the {', '.join(cited)} edition; the {up} edition you uploaded is newer and is used "
+                         "(a newer edition applies even where the citing standard has not been updated to name it)")
+    if up < latest:
+        return "older", (f"the citing standard names the {latest} edition but the {up} edition was uploaded; "
+                         f"upload the {latest} edition (or a newer one) to check against the current requirements")
+    return "", ""
+
+
 def _norm_std(std):
     return re.sub(r"\s+", "", re.sub(r"^(?:IS/ISO|IS/IEC|ISO/IEC|IS|ISO|IEC)\s*", "", std or "", flags=re.I)).upper()
 
@@ -104,7 +131,8 @@ def annotate_requests(registry, lib, level):
     for std, e in registry.items():
         sl = slug_of(std)
         ld = lib["docs"].get(sl)
-        out.append({**e, "slug": sl, "level": e.get("level", level), "state": request_state(e, ld),
+        kind, note = edition_note(e.get("years"), (ld or {}).get("detected_id")) if (ld or {}).get("status") == "uploaded" else ("", "")
+        out.append({**e, "slug": sl, "level": e.get("level", level), "state": request_state(e, ld), "edition_kind": kind, "edition_note": note,
                     "lib": {k: ld.get(k) for k in ("status", "mode", "filename", "detected_id", "warnings")} if ld else None})
     return sorted(out, key=lambda x: x["std"])
 
@@ -355,6 +383,13 @@ class _Builder:
             rec.update(status="missing", message="document not uploaded")
             self.insertions.append(rec)
             return
+        up_id = (sub.get("meta") or {}).get("master_id") or ""
+        kind, note = edition_note((entry or {}).get("years") or ([year] if year else []), up_id)
+        if kind:
+            rec["edition"] = note
+            if kind == "older":
+                self.doc["warnings"].append(f"{std} (cited in {anchor['clause_no']}): {note}.")
+        year = edition_year(up_id) or year               # the edition that is really used
         refkey = self.register_referred(std, level, year)
         self.register_sub_amendments(sub, std, level)
         sel, unresolved, parts = select_rows(sub, whole, locs)
@@ -372,7 +407,7 @@ class _Builder:
             n["attached_to"] = uid_map.get(s.get("attached_to"))
         self.used.setdefault((slug, level), set()).update(s["uid"] for s in sel)
         text = f"Referred document {std}{(' : ' + year) if year else ''} — " + ("complete document" if whole else ", ".join(parts)) + \
-               f" (cited in {anchor['clause_no']})"
+               f" (cited in {anchor['clause_no']})" + (f" — {note}" if kind == "newer" else "")
         banner = model.make_text_row(self.uid(), "heading", std, "", text, kind="heading", level=1, added_by=refkey,
                                      stage=ref_stage(level), origin=std)
         banner["segments"][0]["added_by"] = None

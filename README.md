@@ -158,3 +158,7 @@ General repairs (not tied to one standard): caption words read as "Fic.", "Fia."
 ("FIG." / "1 MINIMUM ..."); two captions on one line; a caption reduced to its number under a drawing; clause numbers with stray
 marks ("13.3," / "24.4:1"); a heading and its first clause on one line; a clause whose first word was lost (accepted when the number is
 the one expected next); running print codes in the footer ("2116 BIS/07-4"); a ruled grid containing a figure caption is a drawing, not a table.
+
+## Editions of referred standards
+A newer edition of a referred standard always governs, even if the citing standard still names the old one (the two are rarely revised together).
+The edition you upload is the one used; the Stage 3 banner and the requests table say when it is newer than the cited one, and warn when it is older.
