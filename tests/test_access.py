@@ -99,3 +99,33 @@ def test_an_unreachable_database_never_widens_access(on, monkeypatch):
     monkeypatch.setattr(access, "_load", boom)
     assert access.is_allowed("boss@example.com")                           # owners always work
     assert not access.is_allowed("tester@gmail.com")                       # unknown stays refused (list empty after reset)
+
+
+def test_tester_is_kept_and_works_when_the_database_write_limit_is_used_up(on):
+    mem = cloud.MemoryFirestore()
+    cloud.configure(cloud.Cloud(mem))
+    full = {"on": True}
+    real = mem.commit
+
+    def commit(writes):
+        if full["on"]:
+            raise RuntimeError("Firestore 429: Quota exceeded for quota metric 'Free daily write units per project'")
+        real(writes)
+    mem.commit = commit
+    access.add("new.tester@gmail.com", by="boss@example.com")
+    assert access.is_allowed("newtester@gmail.com")             # works at once
+    assert access.waiting() == 1 and access.testers()[0]["waiting"]
+    full["on"] = False                                          # the limit resets
+    access.reset_cache()
+    assert access.is_allowed("newtester@gmail.com")
+    assert access.waiting() == 0 and "stdcheck_access/newtester@gmail.com" in mem.docs
+    access.remove("newtester@gmail.com")
+    assert not access.is_allowed("newtester@gmail.com")
+
+
+def test_other_database_errors_are_still_reported(on):
+    mem = cloud.MemoryFirestore()
+    cloud.configure(cloud.Cloud(mem))
+    mem.commit = lambda w: (_ for _ in ()).throw(RuntimeError("Firestore 500: boom"))
+    with pytest.raises(RuntimeError):
+        access.add("x.y@example.org", by="boss@example.com")

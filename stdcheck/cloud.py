@@ -379,10 +379,12 @@ class Syncer:
             try:
                 self.cloud.sync(key[0], key[1], root)
             except Exception as e:                      # keep trying later; the status line shows the error
-                self.cloud.last_error = f"{e.__class__.__name__}: {e}"
+                quota = "429" in str(e) or "Quota" in str(e)
+                self.cloud.last_error = ("Firestore's free daily write limit is used up; saving resumes by itself when it resets"
+                                         if quota else f"{e.__class__.__name__}: {e}")
                 log.warning("cloud sync failed for %s: %s", key, e)
-                with self._cv:
-                    self._due.setdefault(key, (time.time() + 30, root))
+                with self._cv:                          # a used-up daily limit does not clear for hours: do not hammer it every 30 s
+                    self._due.setdefault(key, (time.time() + (1800 if quota else 30), root))
             finally:
                 with self._cv:
                     self._busy = False

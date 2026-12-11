@@ -7,7 +7,8 @@ Testers - added on the Access page (type an e-mail, press Add).  Stored in Fires
           (a copy on your own computer) they are kept in ``data/access.json``.
 
 Both lists are compared after the same clean-up (see ``norm``), so ``Jane.Doe@Gmail.com`` and ``janedoe@gmail.com`` are one person,
-as they are for Google.  The list is read from Firestore at most once a minute (and again right after a change), so a signed-in
+as they are for Google.  When the database's free daily write limit is used up, an added or removed tester is kept in
+``data/access_pending.json`` (works at once) and copied to the database as soon as it accepts writes again.  The list is read from Firestore at most once a minute (and again right after a change), so a signed-in
 visit costs no database reads; a removed tester is signed out within about a minute.
 """
 import json
@@ -66,12 +67,63 @@ def _file():
     return os.path.join(store.DATA_DIR, "access.json")
 
 
+def _pending_file():
+    from stdcheck import store
+    return os.path.join(store.DATA_DIR, "access_pending.json")
+
+
+def _read_pending():
+    """{normalised address: record | None}  (None = removal waiting to be copied)."""
+    try:
+        with open(_pending_file(), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_pending(p):
+    if not p:
+        try:
+            os.remove(_pending_file())
+        except OSError:
+            pass
+        return
+    os.makedirs(os.path.dirname(_pending_file()), exist_ok=True)
+    with open(_pending_file(), "w", encoding="utf-8") as f:
+        json.dump(p, f, indent=1)
+
+
+def is_quota_error(e):
+    t = str(e)
+    return "429" in t or "Quota" in t or "RESOURCE_EXHAUSTED" in t
+
+
+def _flush_pending():
+    """Copy waiting changes to the database; True when nothing is left waiting."""
+    fs, p = _fs(), _read_pending()
+    if fs is None or not p:
+        return not p
+    try:
+        fs.commit([("set", f"{COLLECTION}/{n}", r) if r else ("delete", f"{COLLECTION}/{n}") for n, r in p.items()])
+    except Exception:
+        return False
+    _write_pending({})
+    return True
+
+
 def _load():
     fs = _fs()
     if fs is not None:
-        return {norm(d.get("email", i)): {"email": d.get("email", i), "added_by": d.get("added_by", ""),
-                                          "added_at": d.get("added_at", ""), "note": d.get("note", "")}
-                for i, d in fs.list_docs(COLLECTION)}
+        _flush_pending()
+        out = {norm(d.get("email", i)): {"email": d.get("email", i), "added_by": d.get("added_by", ""),
+                                         "added_at": d.get("added_at", ""), "note": d.get("note", "")}
+               for i, d in fs.list_docs(COLLECTION)}
+        for n, r in _read_pending().items():           # changes the database has not accepted yet still count
+            if r:
+                out[n] = {**r, "waiting": True}
+            else:
+                out.pop(n, None)
+        return out
     try:
         with open(_file(), encoding="utf-8") as f:
             return {norm(r["email"]): r for r in json.load(f)}
@@ -108,7 +160,7 @@ def testers():
 
 def status():
     _refresh()
-    return {"error": _cache["error"], "storage": "firestore" if _fs() is not None else "file"}
+    return {"error": _cache["error"], "storage": "firestore" if _fs() is not None else "file", "waiting": waiting()}
 
 
 # ---- changes (owners only; the caller checks that) ----------------------------------------------------------------------
@@ -118,13 +170,7 @@ def add(email, by="", note=""):
     if n in owners():
         raise AccessError("That address is an owner already.")
     rec = {"email": e, "added_by": by, "added_at": time.strftime("%Y-%m-%d %H:%M", time.gmtime()) + " UTC", "note": (note or "").strip()[:120]}
-    fs = _fs()
-    if fs is not None:
-        fs.commit([("set", f"{COLLECTION}/{n}", rec)])
-    else:
-        recs = dict(_load())
-        recs[n] = rec
-        _write_file(recs)
+    _change(n, rec)
     _refresh(force=True)
     return rec
 
@@ -133,14 +179,33 @@ def remove(email):
     n = norm(email)
     if n in owners():
         raise AccessError("An owner cannot be removed here. Change the ALLOWED_EMAILS setting on Render instead.")
-    fs = _fs()
-    if fs is not None:
-        fs.commit([("delete", f"{COLLECTION}/{n}")])
-    else:
-        recs = dict(_load())
-        recs.pop(n, None)
-        _write_file(recs)
+    _change(n, None)
     _refresh(force=True)
+
+
+def _change(n, rec):
+    """Store one change.  rec None = remove.  Database over its free daily limit: keep it here until the database accepts it."""
+    fs = _fs()
+    if fs is None:
+        recs = dict(_load())
+        if rec:
+            recs[n] = rec
+        else:
+            recs.pop(n, None)
+        _write_file(recs)
+        return
+    try:
+        fs.commit([("set", f"{COLLECTION}/{n}", rec) if rec else ("delete", f"{COLLECTION}/{n}")])
+    except Exception as e:
+        if not is_quota_error(e):
+            raise
+        p = _read_pending()
+        p[n] = rec
+        _write_pending(p)
+
+
+def waiting():
+    return len(_read_pending()) if _fs() is not None else 0
 
 
 def _write_file(recs):

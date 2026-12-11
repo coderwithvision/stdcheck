@@ -831,12 +831,16 @@ async function saveInstr(aid, slug, k, idx) {
   } catch (e) { alert(e.message); }
 }
 // ---- access list (owners only) ----
+let accShown = false;
 function drawAccess(j) {
-  const rows = (j.owners || []).map(e => `<div style="padding:5px 0;border-bottom:1px solid #eee">${esc(e)} <span style="color:#666;font-size:12px">owner</span></div>`)
-    .concat((j.testers || []).map(t => `<div style="padding:5px 0;border-bottom:1px solid #eee;display:flex;gap:8px;align-items:center"><span style="flex:1">${esc(t.email)}<br><span style="color:#666;font-size:12px">tester${t.note ? " · " + esc(t.note) : ""} · added ${esc(t.added_at)}</span></span><button data-rm="${esc(t.email)}">Remove</button></div>`));
-  $("#acc_list").innerHTML = rows.join("") || "<i>Nobody yet.</i>";
+  const owners = (j.owners || []).map(e => `<div style="padding:5px 0;border-bottom:1px solid #eee">${esc(e)} <span style="color:#666;font-size:12px">owner</span></div>`).join("");
+  const t = j.testers || [];
+  const list = t.map(t => `<div style="padding:5px 0;border-bottom:1px solid #eee;display:flex;gap:8px;align-items:center"><span style="flex:1">${esc(t.email)}<br><span style="color:#666;font-size:12px">tester${t.note ? " · " + esc(t.note) : ""} · added ${esc(t.added_at)}${t.waiting ? " · waiting to be saved to the database" : ""}</span></span><button data-rm="${esc(t.email)}">Remove</button></div>`).join("");
+  $("#acc_list").innerHTML = owners + `<div style="padding:8px 0"><button id="acc_view">${accShown ? "Hide" : "View"} testers (${t.length})</button></div>` + (accShown ? (list || "<i>No testers yet.</i>") : "");
+  $("#acc_view").onclick = () => { accShown = !accShown; drawAccess(j); };
   $("#acc_list").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => accessCall("DELETE", {email: b.dataset.rm}));
   if (j.error) $("#acc_msg").textContent = "The list could not be refreshed from the database: " + j.error;
+  else if (j.waiting) $("#acc_msg").textContent = j.waiting + " change(s) are kept on this server because the database's free daily write limit is used up; they are copied to the database automatically after it resets (add the address to ALLOWED_EMAILS on Render if it must survive a restart before then).";
 }
 async function accessCall(method, body) {
   $("#acc_msg").textContent = "";
@@ -847,7 +851,7 @@ async function accessCall(method, body) {
     drawAccess(j); if (method === "POST") { $("#acc_email").value = ""; $("#acc_note").value = ""; }
   } catch (e) { $("#acc_msg").textContent = e.message; }
 }
-$("#accessbtn").onclick = () => { $("#accessbox").style.display = "flex"; accessCall("GET"); };
+$("#accessbtn").onclick = () => { accShown = false; $("#accessbox").style.display = "flex"; accessCall("GET"); };
 $("#acc_close").onclick = () => { $("#accessbox").style.display = "none"; };
 $("#acc_add").onclick = () => accessCall("POST", {email: $("#acc_email").value, note: $("#acc_note").value});
 $("#acc_email").onkeydown = e => { if (e.key === "Enter") $("#acc_add").click(); };
