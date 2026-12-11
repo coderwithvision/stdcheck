@@ -1685,7 +1685,7 @@ def _order_page(p, segs, specials, pno):
         L = [i for i in run if side(i) == "L"]
         R = [i for i in run if side(i) == "R"]
         h = max(i.bottom if isinstance(i, Seg) else i["bottom"] for i in run) - min(top(i) for i in run)
-        if len(L) >= 3 and len(R) >= 3 and h > 38:
+        if ((len(L) >= 3 and len(R) >= 3 and h > 38) or (len(L) >= 3 and len(R) >= 2 and h > 30)):      # (3 + 2 lines: two short paragraphs side by side under a table)
             zones.append(("2col", sorted(L, key=top) + sorted(R, key=top)))
         else:
             zones.append(("1col", sorted(run, key=lambda i: (top(i), 0 if side(i) != "R" else 1))))

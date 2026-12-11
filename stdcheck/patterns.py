@@ -45,7 +45,10 @@ def match_clause(line: str):
         if not rest:
             return None
     first = re.split(r"\s+", rest)[0].lower().strip(".,;:()")
-    if first in UNITS:
+    words = rest.split()
+    article_a = (words[0] == "A" and len(words) > 1 and words[1][:1].islower() and "." in num and not num.startswith("0")
+                 and num.split(".")[-1].isdigit() and int(num.split(".")[-1]) <= 30)      # "8.1 A tensile test sample ..." is a clause, "2.5 A" (ampere) is not
+    if first in UNITS and not article_a:
         return None
     if not (rest[0].isupper() or rest[0] in "(‘“\"'"):
         return None

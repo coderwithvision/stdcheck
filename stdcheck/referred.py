@@ -157,11 +157,23 @@ def _select_notes(sub, rows, loc):
     return hit or f"there is no Note {nid} under {sc['kind']} {sid}"
 
 
+_REFLIST_TITLE = re.compile(r"\b(?:(?:LIST\s+OF\s+(?:THE\s+)?)?(?:REFERRED|REFERENCED)\s+(?:INDIAN\s+)?STANDARDS|STANDARDS\s+REFERRED|LIST\s+OF\s+REFERENCES)\b", re.I)
+
+
+def reference_list_rows(rows):
+    """Rows of an annex that only lists the standards the document refers to ("Annex A  LIST OF REFERRED STANDARDS").
+    Copying a referred document in full leaves them out: the list is not a requirement, and every entry would be cited again."""
+    keys = [r["key"] for r in rows if r.get("type") == "heading" and str(r.get("clause_no", "")).lower().startswith(("annex", "appendix"))
+            and _REFLIST_TITLE.search(model.visible_text(r) or "")]
+    return {r["uid"] for r in rows if r.get("key") and any(in_tree(r["key"], k) for k in keys)}
+
+
 def select_rows(sub, whole, locators):
     """Rows of `sub` that a citation points at. Returns (rows, unresolved_descriptions, parts)."""
     rows = sub["rows"]
     if whole:
-        return list(rows), [], ["whole document"]
+        skip = reference_list_rows(rows)
+        return [r for r in rows if r["uid"] not in skip], [], ["whole document" + (" (without its list of referred standards)" if skip else "")]
     pos = {r["uid"]: i for i, r in enumerate(rows)}
     text_rows = [r for r in rows if r["type"] in ("heading", "sentence") and r["key"]]
     chosen, unresolved, parts, extra = set(), [], [], []

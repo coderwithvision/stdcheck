@@ -289,7 +289,7 @@ def _drop_committee(pages):
         for e in els:
             if isinstance(e, Seg):
                 t = e.text.strip()
-                if not on and ((re.search(r"\bCOMPOSITION\b", t) and len(t) < 70) or keep and isinstance(keep[-1], Seg) and re.search(r"\(Foreword\)\W*$", keep[-1].text) and re.match(r"^[A-Z][\w ,&'-]{0,50}Sectional\s+Committee,?\s*[A-Z]{2,5}\s*\d+\s*(?:Organi[sz]ation)?\s*$", t)):
+                if not on and ((re.search(r"\bCOMPOSITION\b", t) and len(t) < 70 and not re.search(r"\b(?:CHEMICAL|MATERIAL|MIX|COMPOUND|ALLOY|MASS)\b", t, re.I)) or keep and isinstance(keep[-1], Seg) and re.search(r"\(Foreword\)\W*$", keep[-1].text) and re.match(r"^[A-Z][\w ,&'-]{0,50}Sectional\s+Committee,?\s*[A-Z]{2,5}\s*\d+\s*(?:Organi[sz]ation)?\s*$", t)):
                     on = True
                     while keep and isinstance(keep[-1], Seg) and re.match(r"^\W*(?:ANNEX(?:URE)?\s+[A-Z](?:\s*\(Foreword\))?|\(Foreword\)|COMMITTEE)\W*$", keep[-1].text.strip(), re.I):
                         keep.pop()
