@@ -244,6 +244,11 @@ def find_internal_refs(text: str, external=None):
         kind = "Table" if m.group("kind").lower().startswith("table") else "Figure"
         ids_txt = m.group("ids")
         ids = re.split(r"\s*(?:,|and|&)\s*", ids_txt, flags=re.I)
+        if len(ids) > 1 and re.fullmatch(r"\d+", ids[0].strip()):
+            # "as per Table 3, 9.2 and 9.4": a plain table number followed by decimal numbers names clauses 9.2 and 9.4, not tables
+            cut = next((i for i, x in enumerate(ids) if i and re.fullmatch(r"\d+\.\d+(?:\.\d+)*", x.strip())), None)
+            if cut is not None:
+                ids = ids[:cut] + [x for x in ids[cut:] if re.match(r"[A-Za-z]", x.strip())]
         for part in ids:
             if re.search(r"\bto\b", part, re.I):
                 a, b = [x.strip() for x in re.split(r"\s*to\s*", part, flags=re.I)]

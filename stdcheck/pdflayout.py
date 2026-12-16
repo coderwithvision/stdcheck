@@ -225,8 +225,46 @@ def _absorb_scripts(lines):
 MIN_GUTTER = 8
 
 
-def _find_strip(lines, width, prior=None, loose=False):
-    """x-range of the gutter between two text columns, or None for a single-column page."""
+def _clear_gutter(lines, width):
+    """True when a wide, empty channel (>= 16 pt) runs down the middle past at least 12 lines with text on both sides."""
+    best = 0
+    for x in range(int(0.40 * width), int(0.60 * width) - 16, 2):
+        n = 0
+        for L in lines:
+            ws = sorted(L, key=lambda w: w.x0)
+            if len(ws) < 2:
+                continue
+            if any(a < x + 16 and b > x for a, b in ((w.x0, w.x1) for w in ws)):
+                continue
+            if any(w.x1 <= x for w in ws) and any(w.x0 >= x + 16 for w in ws):
+                n += 1
+        best = max(best, n)
+    return best >= 12
+
+
+_ISO_ADOPTION = re.compile(r"identical\s+(?:with|to)\s+(?:ISO|IEC)|ISO\s*/\s*IEC\s+\d{3,6}|(?:ISO|IEC)\s+\d{3,6}(?:-\d+)?\s*:\s*(?:19|20)\d\d\s*(?:and\s+(?:ISO|IEC)[^.]{0,40})?"
+                           r"[^.]{0,80}(?:has|have)\s+been\s+adopted", re.I | re.S)
+_OLD_STD = re.compile(r"\bIS\s*:?\s*\d+[\w()\s.]{0,25}?[-:\u2013]\s*(19[3-8]\d)\b")
+
+
+def single_column_prior(text):
+    """Why a document is probably set in one column, or ''.  Conventions of Indian Standards: ISO/IEC standards adopted as
+    Indian Standards keep the single-column ISO layout, and standards from before about 1990 (they open with a Clause 0
+    Foreword, and the copies are often poor scans) are single column; newer ones are mostly two columns."""
+    t = text or ""
+    if _ISO_ADOPTION.search(t):
+        return "adopted ISO/IEC standard"
+    m = _OLD_STD.search(t)
+    if m and re.search(r"(?im)^\s*0\s*\.?\s*FOREWORD\b|^\s*FOREWORD\b", t):
+        return f"standard of {m.group(1)}"
+    return ""
+
+
+def _find_strip(lines, width, prior=None, loose=False, strict=False):
+    """x-range of the gutter between two text columns, or None for a single-column page.
+    strict: the document is probably single column (see single_column_prior), so only a clear, wide gutter counts."""
+    if strict and not _clear_gutter(lines, width):
+        return None
     spans = []
     for L in lines:
         ws = sorted(L, key=lambda w: w.x0)
@@ -339,10 +377,17 @@ def _norm_hf(s):
     return re.sub(r"#+", "#", re.sub(r"[^a-z#]", "", t))
 
 
+def _low_running_id(s, H):
+    """'IS 398 ( Part 1) : 1996' printed at the top of a scanned page, below the margin the text-layer bands assume."""
+    t = s.text.strip()
+    return len(t) < 45 and bool(RUNNING_ID_RE.match(t)) and bool(re.search(r"(?:19|20)\d{2}\s*$", t)) and (s.bottom <= 0.25 * H or s.top >= 0.9 * H)
+
+
 def _band_texts(pages_segs, heights):
     counter = Counter()
     for segs, H in zip(pages_segs, heights):
         seen = {_norm_hf(s.text) for s in segs if s.bottom <= HEADER_BAND * H or s.top >= FOOTER_BAND * H}
+        seen |= {_norm_hf(s.text) for s in segs if _low_running_id(s, H)}       # scans: the running title sits lower on the page
         counter.update(seen)
     n = len(pages_segs)
     return {k for k, c in counter.items() if k and n >= 2 and c >= max(min(n, 3), 0.35 * n)}
@@ -360,6 +405,8 @@ def _is_boilerplate(s, H, repeated):
     if (in_head or in_foot) and (_norm_hf(t) in repeated or RUNNING_ID_RE.match(t)):
         return True
     if (in_head or in_foot) and len(t) < 130 and BAND_DROP.search(t):
+        return True
+    if _low_running_id(s, H) and _norm_hf(t) in repeated:
         return True
     if RUNNING_ID_RE.match(t) and re.search(r":\s*(?:19|20)\d{2}\s*$", t) and len(t) < 40 and (s.bottom <= 0.12 * H or s.top >= 0.86 * H):
         return True                         # "IS 269 : 2015" printed a little lower (scans / OCR)
@@ -1290,6 +1337,12 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False, max_pag
             if lean:
                 _release(page)
 
+        head = " ".join(" ".join(w.text for w in ln) for p in pages_raw[:3] for ln in p["lines"])
+        single_why = single_column_prior(head)
+        if single_why:                                  # decide again, asking for a clear gutter
+            for p in pages_raw:
+                if p["strip"]:
+                    p["strip"] = _find_strip(p["lines"], p["W"], strict=True, loose=getattr(p["page"], "_scan", None) is not None)
         found = [p["strip"] for p in pages_raw if p["strip"]]
         modal = None
         if found:                                       # the gutter of a document sits at about the same x on every page
