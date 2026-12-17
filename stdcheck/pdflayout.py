@@ -1286,6 +1286,12 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False, max_pag
                     problems[i] = "scan"
         bad = [i for i, v in problems.items() if v]
         reader = None
+        if bad and not _ocr.in_browser() and _ocr.find_tesseract() and not _ocr.server_ocr_ok():
+            raise _ocr.UnreadableDocument(
+                f"{len(bad)} of {n} pages are scans (or have unreadable fonts) and need OCR. This server is too small to do OCR "
+                "(about 512 MB of memory): it runs out of memory and the connection drops. Click \u201cProcessing on the server \u00b7 switch to this "
+                "device\u201d at the top, then upload again: your own phone or computer reads the scan, with the same accuracy. "
+                "(A text-based copy of the standard works on the server.)")
         if bad and _ocr.available():
             reader = _ocr.PageOCR(path, assets_dir)
             reader.prefetch(pdf, bad)

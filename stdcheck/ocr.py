@@ -50,6 +50,31 @@ def available():
     return bool(find_tesseract()) or in_browser()
 
 
+def _memory_limit():
+    """Memory this process may use, in bytes (container limit), or None."""
+    for f in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            v = open(f).read().strip()
+            if v.isdigit() and int(v) < 1 << 50:
+                return int(v)
+        except OSError:
+            pass
+    return None
+
+
+def server_ocr_ok():
+    """Tesseract on the server is only safe with enough memory and CPU.  On Render's free plan (512 MB, 0.1 CPU) one scanned
+    page makes Tesseract plus Python use about 480 MB: the host kills the process, and the browser only sees 'Failed to fetch'.
+    STDCHECK_SERVER_OCR=1 switches it on (after moving to a bigger plan), =0 switches it off.  In the browser mode the page does the OCR."""
+    v = os.environ.get("STDCHECK_SERVER_OCR")
+    if v in ("0", "1"):
+        return v == "1"
+    lim = _memory_limit()
+    if lim is not None and lim < 1_500_000_000:
+        return False
+    return not (os.environ.get("RENDER") and lim is None)
+
+
 CID_RE = re.compile(r"\(cid:\d+\)")
 
 

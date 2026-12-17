@@ -138,3 +138,28 @@ def test_a_document_with_no_text_at_all_is_sent_to_ocr_whatever_its_pages_hold(b
     p.write_bytes(body)
     with pytest.raises(ocr.NeedsOcr):
         pdflayout.analyse_pdf(str(p))
+
+
+@pytest.mark.parametrize("env,ok", [("0", False), ("1", True)])
+def test_server_ocr_switch(monkeypatch, env, ok):
+    monkeypatch.setenv("STDCHECK_SERVER_OCR", env)
+    assert ocr.server_ocr_ok() is ok
+
+
+def test_small_server_tells_the_person_to_switch_to_their_device(monkeypatch, tmp_path):
+    if not ocr.find_tesseract():
+        pytest.skip("needs tesseract so that the server could have tried")
+    monkeypatch.setenv("STDCHECK_SERVER_OCR", "0")
+    p = str(tmp_path / "s.pdf")
+    _scan_pdf(p, "single")
+    with pytest.raises(ocr.UnreadableDocument) as e:
+        pdflayout.analyse_pdf(p, str(tmp_path / "a"))
+    assert "switch to this device" in str(e.value)
+
+
+def test_memory_limit_decides(monkeypatch):
+    monkeypatch.delenv("STDCHECK_SERVER_OCR", raising=False)
+    monkeypatch.setattr(ocr, "_memory_limit", lambda: 512 * 1024 * 1024)
+    assert ocr.server_ocr_ok() is False
+    monkeypatch.setattr(ocr, "_memory_limit", lambda: 4 * 1024 ** 3)
+    assert ocr.server_ocr_ok() is True
