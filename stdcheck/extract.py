@@ -305,7 +305,9 @@ def _drop_committee(pages):
 def _from_pdf(path, assets_dir, prefix="doc", loose_images=False, max_pages=None):
     from .pdflayout import Seg, _phrases, analyse_pdf
 
+    from .pdflayout import RUNNING_IDS
     pages, warnings, body = analyse_pdf(path, assets_dir, prefix, loose_images, max_pages)
+    running = RUNNING_IDS.pop(path, None)
     skipped = _contents_pages(pages)
     if skipped:
         pages = [[] if i in skipped else els for i, els in enumerate(pages)]
@@ -508,6 +510,8 @@ def _from_pdf(path, assets_dir, prefix="doc", loose_images=False, max_pages=None
         flush_foot()
     list_flush()
     flush()
+    if running and blocks:
+        blocks[0]["running_id"] = running.most_common(1)[0][0]
     return blocks, warnings
 
 

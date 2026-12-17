@@ -332,6 +332,13 @@ def detect_master_id(blocks):
             sm = STD_RE.match(m.group("id")) or STD_RE.search(m.group("id"))
             if sm:
                 return sm.group(0).strip()
+    for b in blocks[:3]:                                     # the title printed at the top of every scanned page
+        rid = b.get("running_id")
+        if rid:
+            rid = re.sub(r"\bTS(?=\s*\d)", "IS", rid)
+            sm = STD_RE.search(rid)
+            if sm and re.search(r"(?:19|20)\d{2}", sm.group(0)):
+                return sm.group(0).strip()
     found = []
     for i, b in enumerate(blocks[:40]):
         if b["kind"] != "text":

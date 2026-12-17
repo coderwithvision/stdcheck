@@ -29,3 +29,9 @@ def test_clause_numbers_after_a_table_number_are_not_tables():
     assert find_internal_refs("as per Table 3, 9.2 and 9.4 and lay direction") == ["Table 3"]
     assert find_internal_refs("given in Tables 9.2 and 9.4") == ["Table 9.2", "Table 9.4"]
     assert find_internal_refs("see Tables 1, 2 and 3") == ["Table 1", "Table 2", "Table 3"]
+
+
+def test_master_id_comes_from_the_running_title_that_was_removed_from_the_pages():
+    from stdcheck.parser import detect_master_id
+    blocks = [{"kind": "text", "text": "Specification for cement see IS 1885 (Part 32) : 1993 and others", "running_id": "TS 398 ( Part 1) : 1996"}]
+    assert detect_master_id(blocks).replace(" ", "") == "IS398(Part1):1996"

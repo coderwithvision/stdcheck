@@ -223,6 +223,7 @@ def _absorb_scripts(lines):
 # a gap between two text columns is at least this wide (points); the gap of one word space (about 3 pt) that happens to fall at
 # the same x on several lines of a single-column page - lines cut into text chunks by the PDF producer - is not a gutter
 MIN_GUTTER = 8
+RUNNING_IDS = {}                      # path -> Counter of running titles removed from the pages of that file
 
 
 def _clear_gutter(lines, width):
@@ -1379,6 +1380,9 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False, max_pag
         total_chars = 0
         sizes = Counter()
         for p in pages_raw:
+            for s in p["segs"]:
+                if _low_running_id(s, p["H"]) and _norm_hf(s.text) in repeated:
+                    RUNNING_IDS.setdefault(path, Counter())[s.text.strip()] += 1       # the standard's own number, kept for detect_master_id
             p["segs"] = [s for s in p["segs"] if not _is_boilerplate(s, p["H"], repeated)]
             for s in p["segs"]:
                 total_chars += len(s.text)
