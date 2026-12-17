@@ -360,7 +360,61 @@ def detect_master_id(blocks):
     return found[0][2]
 
 
+_SECTION_HEAD = re.compile(r"\s*\bSECTION\s+\d{1,2}\s+[A-Z][A-Z ,&/\-]{3,70}(?:\s*\[[^\]]{0,120}\])?(?=\s|$)")
+
+
+def drop_section_headings(blocks):
+    """Older standards divide the text into 'SECTION 2 MATERIALS ... SECTION 3 DIMENSIONS AND CONSTRUCTION'.  They are not clauses;
+    left in, they end up glued to the end of the clause before them."""
+    out = []
+    for b in blocks:
+        if b.get("kind") == "text" and "SECTION" in b.get("text", ""):
+            t = _SECTION_HEAD.sub(" ", b["text"]).strip()
+            if t != b["text"].strip():
+                if not t:
+                    continue
+                b = {**b, "text": t}
+        out.append(b)
+    return out
+
+
+_NUM_HEAD = re.compile(r"^(\d{1,2})(?:\.(\d{1,2}))?\s+(?=[A-Za-z])")
+_CONFUSED = {"4": "61", "6": "45", "5": "6", "1": "74", "7": "1", "3": "8", "8": "3", "0": "68", "2": "7"}
+
+
+def _confusable(a, b):
+    """True when OCR could have read the digit b where the page has a (or the reverse)."""
+    return b in _CONFUSED.get(a, "") or a in _CONFUSED.get(b, "")
+
+
+def repair_clause_numbers(blocks):
+    """Scans: OCR reads 4 as 6 ('6.3 Constant-mass ...' between 4.2 and 4.4) or 1 as 4 ('6.4' where the only sub-clause of 6 is 6.1).
+    A number that does not follow the previous one, but would if one digit were the look-alike, is corrected and reported."""
+    out, notes, last = [], [], None            # last = (major, minor or 0)
+    for b in blocks:
+        t = b.get("text", "") if b.get("kind") == "text" else ""
+        m = _NUM_HEAD.match(t)
+        if m:
+            maj, mi = int(m.group(1)), int(m.group(2)) if m.group(2) else 0
+            fixed = None
+            if last and (maj, mi) != (last[0], last[1] + 1) and not (mi == 0 and maj == last[0] + 1) and not (mi == 1 and maj == last[0] + 1 and last[1] >= 0):
+                if mi and last[1] >= 1 and maj != last[0] and mi == last[1] + 1 and _confusable(str(last[0]), str(maj)) and len(str(maj)) == 1 and len(str(last[0])) == 1:
+                    fixed = (last[0], mi)                                  # 6.3 -> 4.3
+                elif mi and maj == last[0] and last[1] + 1 < 10 and len(str(mi)) == 1 and _confusable(str(last[1] + 1), str(mi)) and mi != last[1] + 1:
+                    fixed = (maj, last[1] + 1)                             # 6.4 -> 6.1
+            if fixed:
+                new = f"{fixed[0]}.{fixed[1]} " if fixed[1] else f"{fixed[0]} "
+                notes.append(f"Clause number {m.group(0).strip()} was read as {new.strip()} (the page number sequence and OCR look-alike digits): check it against the printed page.")
+                b = {**b, "text": new + t[m.end():]}
+                maj, mi = fixed
+            last = (maj, mi)
+        out.append(b)
+    return out, notes
+
+
 def build_stage1(blocks, meta, include_front_matter=False):
+    blocks = drop_section_headings(blocks)
+    blocks, repairs = repair_clause_numbers(blocks)
     items, tables, figures, warns = parse_structure(blocks, include_front_matter=include_front_matter)
     uid = model.UidGen()
     rows, w2 = build_rows(items, tables, figures, uid)
@@ -368,7 +422,7 @@ def build_stage1(blocks, meta, include_front_matter=False):
     doc["rows"] = rows
     doc["tables"] = {k: {**v} for k, v in tables.items()}
     doc["figures"] = {k: {**v} for k, v in figures.items()}
-    doc["warnings"] = warns + w2
+    doc["warnings"] = warns + w2 + repairs
     doc["meta"]["uid_counter"] = uid.n
     doc["meta"]["stage"] = 1
     model.finalize(doc)

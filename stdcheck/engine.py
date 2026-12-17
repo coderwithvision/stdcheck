@@ -459,6 +459,55 @@ class Engine:
             raise AmendError(f"Clause {t.get('key')} had already been deleted by an earlier amendment.")
         return [r["uid"] for r in rows], f"{n} row(s) struck off"
 
+    def replace_formula(self, key, content, amd):
+        """"(Page 4, clause 12.5, formula) - Substitute the following for the existing formula: <formula> where ... ":
+        only the formula (the picture of it) and the 'where ...' line that explains its symbols change; the rest of the clause stays."""
+        own = [r for r in self.clause_rows(key, own_only=True) if r["type"] in ("heading", "sentence") and not model.row_deleted(r)]
+        if not own:
+            raise AmendError(f"Clause {key} was not found in the document.")
+        pos = {r["uid"]: i for i, r in enumerate(self.rows)}
+        lo, hi = min(pos[r["uid"]] for r in own), max(pos[r["uid"]] for r in own)
+        eqs = [r for r in self.rows[lo:hi + 1] if r["type"] == "figure" and str(r.get("label", "")).startswith("Equation") and not model.row_deleted(r)]
+        has_where = any(b["kind"] == "text" and re.match(r"\s*where\b", b["text"], re.I) for b in content)
+        n_eq = 0
+        conv = []
+        for b in content:                                         # the picture of the new formula becomes an equation row
+            if b["kind"] == "image":
+                n_eq += 1
+                b = {"kind": "figure", "label": f"Equation (amendment, clause {key}-{n_eq})", "caption": "", "image": b.get("path") or b.get("image"),
+                     "equation": True, "page": b.get("page")}
+            conv.append(b)
+        content = conv
+        old = list(eqs)
+        wh = None
+        anchor = max(pos[r["uid"]] for r in eqs) if eqs else None
+        for r in own:                                             # the 'where ...' line that follows the formula (or the line that introduces it)
+            if re.match(r"\s*where\b", model.visible_text(r), re.I) and (anchor is None or pos[r["uid"]] > anchor):
+                wh = r
+                break
+        if wh is None and anchor is None:
+            intro = [r for r in own if re.search(r"(?:formula|expression|equation)\s*:?\s*$", model.visible_text(r), re.I)]
+            if not intro:
+                raise AmendError(f"No formula was found in clause {key}.")
+        if wh is not None and has_where:
+            old.append(wh)
+        new_rows, tables, figures = self.content_rows(content, {"key": key, "display": key}, amd)
+        msgs = []
+        new_rows = self._register_defs(new_rows, tables, figures, amd, msgs)
+        new_rows = sorted(new_rows, key=lambda r: 0 if r["type"] == "figure" and has_where else 1)        # the formula comes before its 'where' line
+        if not old and not new_rows:
+            raise AmendError(f"No formula was found in clause {key}.")
+        for r in old:
+            self._delete_row(r, amd, "formula substituted")
+        if old:
+            idx = max(self._group_end(r) for r in old)
+        else:                                                    # no picture of the old formula was kept: the new one follows the line that introduces it
+            idx = self._group_end(intro[-1])
+        self.rows[idx:idx] = new_rows
+        for r in new_rows:
+            self._change(r, amd, "added", "new formula")
+        return [r["uid"] for r in old + new_rows], f"formula of clause {key} substituted"
+
     def op_replace_node(self, instr, amd):
         t = instr["target"]
         kind = t.get("kind")
@@ -508,6 +557,8 @@ class Engine:
         key = t.get("key")
         if not key:
             raise AmendError("The clause to substitute could not be identified.")
+        if t.get("element") == "formula" and kind == "clause":
+            return self.replace_formula(key, content, amd)
         if t.get("title") and kind == "clause":                 # "(Page 2, clause 10, Title) - Substitute the following for the existing: 'NEW TITLE'."
             heads = [r for r in self.clause_rows(key, own_only=True) if r["type"] == "heading" and not model.row_deleted(r)]
             if not heads:
@@ -633,6 +684,22 @@ class Engine:
             idx = self._group_end(anchor_rows[-1]) if pos != "before" else self._idx(anchor_rows[0]["uid"])
         elif kind in ("clause", "annex", "note") and key:
             tree = self.clause_rows(key)
+            std = (self.doc["amendments"].get(amd) or {}).get("std")
+            first = next((b["text"] for b in content if b["kind"] == "text"), "")
+            nm = re.match(r"\s*ANNEX(?:URE)?\s+([A-Z])\b", first, re.I)
+            if (not tree and kind == "annex" and pos != "before" and re.fullmatch(r"[A-Z]", str(key))
+                    and nm and ord(nm.group(1).upper()) == ord(str(key)) + 1
+                    and not any(r["type"] == "heading" and re.match(r"(?:[^:]*::)?" + re.escape(nm.group(1).upper()) + r"$", str(r["key"])) for r in self.rows)):
+                # "Insert Annex C after Annex B" where Annex B is the committee list / list of referred standards, which the checklist
+                # leaves out: the new annex goes to the end of the document (of the referred document, when it is one)
+                mine = [i for i, r in enumerate(self.rows) if r.get("origin_std") == std] if std else []
+                idx = (mine[-1] + 1) if mine else len(self.rows)
+                while idx < len(self.rows) and self.rows[idx].get("attached_to") and (not std or self.rows[idx].get("origin_std") == std):
+                    idx += 1
+                self.rows[idx:idx] = new_rows
+                return [r["uid"] for r in new_rows], (f"{len([r for r in new_rows if r['type'] == 'sentence'])} sentence(s) added at the end"
+                                                      f"{' of ' + std if std else ''}: Annex {key} (the insertion point) is not part of the checklist "
+                                                      "(committee list or list of referred standards)")
             if not tree:
                 raise AmendError(f"Clause {key} (the insertion point) was not found in the document.")
             pos_map = {r["uid"]: i for i, r in enumerate(self.rows)}

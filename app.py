@@ -546,18 +546,20 @@ def _ingest_referred(pid, lib, std, f, stage):
     path = store.sub_path(pid, "uploads", f"ref_{e['slug']}_{fn}")
     f.save(path)
     blocks, warns = extract_blocks(path, store.sub_path(pid, "assets"), prefix=f"R_{e['slug']}")
-    detected = referred.detect_std(detect_master_id(blocks))
+    printed = detect_master_id(blocks)
+    detected = referred.detect_std(printed)
     by_name = referred.std_from_filename(fn)
+    edition = referred.edition_year(printed) or (re.search(r"(?<!\d)((?:19|20)\d\d)(?!\d)", fn) or [None, None])[1]    # printed edition, else the file name
     if not referred.same_std(detected, std) and referred.same_std(by_name, std):
         detected = std                      # the printed number was not readable (OCR, covers): the file name says what it is
-    meta = {"master_id": detected or std, "file": fn, "title": "", "name": std}
+    meta = {"master_id": detected or std, "file": fn, "title": "", "name": std, "edition": edition}
     doc = build_stage1(blocks, meta)
     doc["warnings"] = warns + doc["warnings"]
     if detected and not referred.same_std(detected, std):
         doc["warnings"].insert(0, f"The file looks like {detected}, but it was uploaded for {std}. Check that it is the right document.")
     store.save_json(pid, f"ref_{e['slug']}.json", doc)
     shown = [w for w in doc["warnings"] if "before the first numbered clause" not in w][:6]   # title block / foreword: expected
-    e.update(status="uploaded", rev=EXTRACT_REV, filename=fn, detected_id=detected, warnings=shown, rows=len(doc["rows"]))
+    e.update(status="uploaded", rev=EXTRACT_REV, filename=fn, detected_id=detected, edition=edition, warnings=shown, rows=len(doc["rows"]))
     if e.get("mode") == "skip":
         e["mode"] = "auto"
     _invalidate(pid, stage)

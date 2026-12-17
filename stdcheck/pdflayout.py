@@ -1580,7 +1580,7 @@ def analyse_pdf(path, assets_dir=None, prefix="doc", loose_images=False, max_pag
                 items = [it for it in _graphic_items(page) if not any(b[0] - 2 <= it[0] and it[2] <= b[2] + 2 and b[1] - 2 <= it[1] and it[3] <= b[3] + 2 for b in taken)]
                 for b in _cluster_boxes(items):
                     w, h = b[2] - b[0], b[3] - b[1]
-                    if w < 30 or h < 30 or b[1] < HEADER_BAND * page.height or b[3] > FOOTER_BAND * page.height:
+                    if w < 30 or h < 14 or (h < 30 and w < 60) or b[1] < HEADER_BAND * page.height or b[3] > FOOTER_BAND * page.height:
                         continue
                     img = None
                     if assets_dir:

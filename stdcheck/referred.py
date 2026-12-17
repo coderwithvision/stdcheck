@@ -72,6 +72,10 @@ def edition_year(text):
     return m.group("y") if m else None
 
 
+def _uploaded_id(std, edition):
+    return f"{std} : {edition}" if std and edition else ""
+
+
 def edition_note(cited_years, uploaded_id):
     """What to tell the person when the uploaded edition is not the one the citing standard names.
     Returns (kind, text): kind is 'newer' (uploaded is newer: it is used, as the newer edition governs even if the citing
@@ -131,7 +135,7 @@ def annotate_requests(registry, lib, level):
     for std, e in registry.items():
         sl = slug_of(std)
         ld = lib["docs"].get(sl)
-        kind, note = edition_note(e.get("years"), (ld or {}).get("detected_id")) if (ld or {}).get("status") == "uploaded" else ("", "")
+        kind, note = edition_note(e.get("years"), _uploaded_id(e.get("std"), (ld or {}).get("edition"))) if (ld or {}).get("status") == "uploaded" else ("", "")
         out.append({**e, "slug": sl, "level": e.get("level", level), "state": request_state(e, ld), "edition_kind": kind, "edition_note": note,
                     "lib": {k: ld.get(k) for k in ("status", "mode", "filename", "detected_id", "warnings")} if ld else None})
     return sorted(out, key=lambda x: x["std"])
@@ -383,7 +387,7 @@ class _Builder:
             rec.update(status="missing", message="document not uploaded")
             self.insertions.append(rec)
             return
-        up_id = (sub.get("meta") or {}).get("master_id") or ""
+        up_id = _uploaded_id(std, (sub.get("meta") or {}).get("edition")) or (sub.get("meta") or {}).get("master_id") or ""
         kind, note = edition_note((entry or {}).get("years") or ([year] if year else []), up_id)
         if kind:
             rec["edition"] = note

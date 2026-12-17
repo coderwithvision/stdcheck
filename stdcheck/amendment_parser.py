@@ -173,8 +173,11 @@ def split_units(blocks):
         t = b["text"].strip()
         if not t:
             continue
-        if re.fullmatch(r"\(\s*[A-Z]{2,5}\s*\d{1,3}\s*\)|Publication\b[^.]{0,60}\bBIS\b.{0,40}|Price\s+Group\s*\d+", t):
+        if re.fullmatch(r"\(\s*[A-Z]{2,5}\s*\d{1,3}\s*\)|(?:Publication|Reprography)\b[^.]{0,60}\bBIS\b.{0,40}|Price\s+Group\s*\d+", t):
             continue                                          # "(MTD 07)", "Publication, BIS, New Delhi": the printer's line at the end of the sheet, not an instruction or its text
+        t = re.sub(r"[;.,]?\s*\(\s*[A-Z]{2,5}\s*\d{1,3}\s*\)\s*(?:Reprography|Publication)\b[^.]{0,60}\bBIS\b.{0,40}$", "", t)    # "...; and (ET 37) Reprography Unit, BIS, New Delhi, India"
+        if t != b["text"].strip():
+            b = {**b, "text": t}
         t3 = re.sub(r"(?<=[\u2019\u201d'\".])\s*\(\s*[A-Z]{2,5}\s*\d{1,3}\s*\)\s*$", "", t)      # the committee code glued to the end of the last line: "... in \u03a9.\u2019 (MTD 07)"
         if t3 != t:
             t = t3
@@ -270,6 +273,8 @@ def parse_target(header):
     t = parse_node_ref(clean) or {"kind": None}
     if t.get("kind") == "clause" and t.get("key") and re.search(r"(?:,|\()\s*(?:the\s+)?(?:title|heading)\s*\)?\s*$", header.strip(), re.I):
         t["title"] = True                      # "(Page 2, clause 10, Title)": only the heading of the clause changes
+    if t.get("kind") == "clause" and t.get("key") and re.search(r",\s*(?:the\s+)?(?:formula|equation|expression)\s*\)?\s*$", header.strip(), re.I):
+        t["element"] = "formula"                # "(Page 4, clause 12.5, formula)": the formula only, not the whole clause
     ln = re.search(r"\bline\s*(\d+)", header, re.I)
     if ln:
         t["line"] = int(ln.group(1))
