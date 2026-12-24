@@ -1,6 +1,10 @@
-# Builds an installable Android test app (APK) in the cloud. Nothing is needed on your PC.
-# Run it: GitHub -> Actions -> "Android APK" -> Run workflow (it also runs on every push to main).
-# Then open the finished run, download "stdcheck-debug-apk" under Artifacts, unzip it, and install app-debug.apk on the phone.
+# Builds the installable Android app (APK) and publishes the live update for phones that already have it. Nothing is needed on your PC.
+#
+# On every push to main:  tests -> web files of the app -> live update on GitHub Pages (+ a mirror on jsDelivr) -> APK.
+# Phones that have the app download the live update by themselves (see static/live/live.js and docs/LIVE_UPDATES.md); a new APK is
+# needed only when the native part changes (a new Capacitor plugin, permissions, the icon, capacitor.config.json).
+# Get the APK: open the finished run, download "stdcheck-debug-apk" under Artifacts, unzip it, install app-debug.apk.
+# One-time setup: the repository must be public, and Settings -> Pages -> Source must be "GitHub Actions".
 name: Android APK
 
 on:
@@ -8,8 +12,21 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
 jobs:
+  tests:
+    uses: ./.github/workflows/test.yml
+
   apk:
+    needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -27,36 +44,72 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Check the update logic
+        run: node tests/live_plan.test.js
+
       - name: Build the app's web files (screens + Python engine)
         run: |
           pip install -r requirements.txt
-          python mobile/build_www.py
+          OWNER=$(echo "$GITHUB_REPOSITORY_OWNER" | tr 'A-Z' 'a-z')
+          FEED="https://$OWNER.github.io/${GITHUB_REPOSITORY#*/}/update"
+          echo "live-update feed: $FEED"
+          python mobile/build_www.py --build "$GITHUB_RUN_NUMBER" --feed "$FEED"
+
+      # The same files are published as the live update: update/<version>/... plus the feed update/version.json.
+      - name: Package the live update
+        run: |
+          VER="1.0.${GITHUB_RUN_NUMBER}"
+          mkdir -p "site/update/$VER"
+          cp -r mobile/www/. "site/update/$VER/"
+          echo "$VER" > ver.txt
+          du -sh "site/update/$VER"
+
+      # A second copy on a public CDN (jsDelivr serves files of this public repo), used by phones when GitHub Pages cannot be
+      # reached. Best effort: the build goes on if this step fails.
+      - name: Publish a mirror copy of the live update
+        continue-on-error: true
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(cat ver.txt)
+          REPO_URL="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          rm -rf mirror
+          if git clone -q --depth 1 --branch live-update "$REPO_URL" mirror 2>/dev/null; then
+            echo "using existing live-update branch"
+          else
+            mkdir mirror && cd mirror && git init -q -b live-update && git remote add origin "$REPO_URL" && cd ..
+          fi
+          cd mirror
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          ls -d 1.0.* 2>/dev/null | sort -V | head -n -2 | xargs -r git rm -rq
+          rm -rf "$VER" && mkdir "$VER" && cp -r "../site/update/$VER/." "$VER/"
+          git add -A
+          git commit -q -m "Live update $VER" || true
+          git push -q origin live-update
+          git rev-parse HEAD > ../mirror-sha.txt
+          echo "mirror commit: $(cat ../mirror-sha.txt)"
+
+      - name: Write the live update feed
+        run: |
+          VER=$(cat ver.txt)
+          SHA=$(cat mirror-sha.txt 2>/dev/null || true)
+          MIRRORS=""
+          if [ -n "$SHA" ]; then MIRRORS="https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@${SHA}/$VER/,https://fastly.jsdelivr.net/gh/${GITHUB_REPOSITORY}@${SHA}/$VER/"; fi
+          VER="$VER" MIRRORS="$MIRRORS" NATIVE="$(cat mobile/www/native-id.txt)" BUILD="$GITHUB_RUN_NUMBER" NOTES="$(git log -1 --format=%s)" node -e '
+            const fs = require("fs");
+            const e = process.env;
+            fs.writeFileSync("site/update/version.json", JSON.stringify({ build: Number(e.BUILD), version: e.VER, base: e.VER + "/", mirrors: e.MIRRORS ? e.MIRRORS.split(",") : [], native: e.NATIVE, notes: e.NOTES.slice(0, 120) }));
+          '
+          echo '<!doctype html><meta charset="utf-8"><title>StdCheck updates</title><p>Update feed for the StdCheck app.</p>' > site/index.html
+          cat site/update/version.json
+          { echo "### Live update"; echo ""; echo "Version \`$VER\`, native shell \`$(cat mobile/www/native-id.txt)\`. Phones with the app pick it up automatically."; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Capacitor
         run: npm install --no-audit --no-fund
 
-      # The app opens the live pages (so a code change reaches the phone without a new APK).
-      # Set the repository variable APP_URL to point somewhere else; set it to "bundled" to pack the files inside the APK instead.
-      - name: Where the app loads its screens from
-        env:
-          APP_URL: ${{ vars.APP_URL }}
-        run: |
-          python - <<'PY'
-          import json, os
-          url = os.environ.get("APP_URL") or "https://stdcheck.onrender.com/device"
-          cfg = json.load(open("capacitor.config.json"))
-          if url != "bundled":
-              cfg["server"] = {"url": url, "cleartext": False}
-          json.dump(cfg, open("capacitor.config.json", "w"), indent=2)
-          print("app loads from:", url)
-          PY
-
       - name: Create the Android project
         run: npx cap add android
-
-      # Lets the phone's browser hand a finished Google sign-in back to the app (stdcheck://signin?code=...).
-      - name: Let the app receive the sign-in link
-        run: python mobile/add_signin_link.py android/app/src/main/AndroidManifest.xml
 
       # A rising version number lets each new build install over the old one.
       - name: Number this build
@@ -70,7 +123,7 @@ jobs:
       - name: Copy the web files into the Android project
         run: npx cap sync android
 
-      # A fixed debug key keeps the same signature on every build (needed later for Google sign-in / updates over the old install).
+      # A fixed debug key keeps the same signature on every build (an APK installs over the old one only if the signature matches).
       - name: Use your saved debug signing key (optional)
         env:
           KS: ${{ secrets.DEBUG_KEYSTORE_B64 }}
@@ -89,3 +142,19 @@ jobs:
           name: stdcheck-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  # Publishes the live update. If Pages is not set up yet this job shows a warning and the APK above is unaffected.
+  pages:
+    needs: apk
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -49,7 +49,7 @@ await get("pdfplumber", deps=False)
 `);
   say("Loading StdCheck…");
   const r = await fetch(m.engine);
-  if (!r.ok) throw new Error("Could not load the engine (HTTP " + r.status + "). Sign in on the main page first.");
+  if (!r.ok) throw new Error("Could not load the engine (HTTP " + r.status + "). Check the internet connection and try again.");
   py.FS.writeFile("/tmp/engine.zip", new Uint8Array(await r.arrayBuffer()));
   say("Opening your saved projects…");
   py.FS.mkdirTree("/data");
@@ -61,6 +61,7 @@ os.makedirs("/app", exist_ok=True)
 zipfile.ZipFile("/tmp/engine.zip").extractall("/app")
 os.chdir("/app"); sys.path.insert(0, "/app")
 os.environ["STDCHECK_DATA"] = "/data"
+os.environ["GIT_COMMIT"] = "${m.build || "local"}"
 os.environ.pop("FIREBASE_PROJECT_ID", None)
 import app as appmod
 from pyodide.ffi import to_js

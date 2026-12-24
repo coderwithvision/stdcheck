@@ -18,7 +18,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     document.body.appendChild(box); document.body.appendChild(toast);
     const h = document.querySelector("header .sp");
-    if (h) { const p = document.createElement("a"); p.textContent = "Processing on this device · switch to server"; p.href = "/"; p.style.cssText = "font-size:12px;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.2);color:#fff;text-decoration:none"; p.onclick = ev => { ev.preventDefault(); try { localStorage.setItem("stdcheck_mode", "server"); } catch (e) {} location.href = "/"; }; h.before(p); }
+    if (h && !window.__stdcheckBundled) { const p = document.createElement("a"); p.textContent = "Processing on this device · switch to server"; p.href = "/"; p.style.cssText = "font-size:12px;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.2);color:#fff;text-decoration:none"; p.onclick = ev => { ev.preventDefault(); try { localStorage.setItem("stdcheck_mode", "server"); } catch (e) {} location.href = "/"; }; h.before(p); }
   });
   const setMsg = t => { const e = document.getElementById("devmsg"); if (e) e.textContent = t; };
   let toastText = "";
@@ -37,7 +37,7 @@
   worker.onerror = e => setMsg("The engine could not start: " + (e.message || "error"));
   function call(msg, transfer) { return new Promise((ok, bad) => { const id = ++seq; pending.set(id, {ok, bad}); worker.postMessage({...msg, id}, transfer || []); }); }
 
-  const ready = call({type: "init", engine: "/device/engine.zip"}).then(() => { box.remove(); }, e => {
+  const ready = call({type: "init", engine: "/device/engine.zip", build: (window.STDCHECK_BUILD || {}).build || 0}).then(() => { box.remove(); }, e => {
     const last = String(e.message || e).trim().split("\n").filter(Boolean).pop() || "unknown problem";   // the end of a Python traceback is the cause
     setMsg("Could not start: " + last);
     const b = document.createElement("button"); b.textContent = "Try again"; b.style.cssText = "margin-top:12px;padding:8px 18px;font-size:15px";

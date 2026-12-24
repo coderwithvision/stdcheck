@@ -109,8 +109,14 @@ def lab_page():
 
 @app.route("/device")
 def device_page():
-    """The normal screens, with the engine running on this device instead of on the server."""
+    """The normal screens, with the engine running on this device instead of on the server.
+    ?bundled=1 is the copy packed into the installed app (mobile/build_www.py): no server to go back to, plus the live-update script."""
     html = render_template("index.html")
+    if request.args.get("bundled"):
+        head = ('<script>window.__stdcheckBundled=true;</script>'
+                '<script src="/static/live/build-info.js"></script><script src="/static/live/plan.js"></script>'
+                '<script src="/static/live/live.js"></script><script src="/static/device/device.js"></script></head>')
+        return html.replace("</head>", head, 1)
     # Where to process is the user's choice, kept on the device: the server (fast, may be left in the background; the default) or this phone.
     go = '<script>try{if(localStorage.getItem("stdcheck_mode")!=="device"){window.__stdcheckGoServer=true;location.replace("/");}}catch(e){}</script>'
     return html.replace("</head>", go + '<script src="/static/device/device.js"></script></head>', 1)

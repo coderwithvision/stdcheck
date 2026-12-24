@@ -1,11 +1,11 @@
 # Runs the StdCheck test suite on every push and pull request.
 name: Tests
 
+# Pushes to main are tested by the "Android APK" workflow, which calls this one first and publishes only if it passes.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   pytest:
