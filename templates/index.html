@@ -1010,7 +1010,8 @@ async function boot() {
   };
   $("#signout").onclick = async () => { await fetch("/api/session", {method:"DELETE"}); await auth.signOut(); location.reload(); };
 }
-boot();
+// The installed app signs in and keeps the cloud copy itself (static/device/cloud.js); otherwise the page's own sign-in below is used.
+(async () => { if (window.StdCloud && await StdCloud.boot()) return; boot(); })();
 </script>
 </body>
 </html>

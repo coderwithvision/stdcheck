@@ -11,7 +11,7 @@ from flask import Flask, abort, g, jsonify, make_response, redirect, render_temp
 from werkzeug.utils import secure_filename
 
 from stdcheck import browser_shim
-from stdcheck import access, auth, usage, equipment, classify, cloud, exporters, model, objectify, referred, references, report_eval, store
+from stdcheck import access, auth, cloudpack, usage, equipment, classify, cloud, exporters, model, objectify, referred, references, report_eval, store
 from stdcheck.config import stage_color
 from stdcheck.ai import get_provider
 from stdcheck.amendment_parser import parse_amendment, reparse_instruction
@@ -38,8 +38,15 @@ _OPEN = ("/api/version", "/api/config", "/api/session", "/api/app-exchange")
 def _require_sign_in():
     g.user = None
     if not auth.enabled():
-        g.user = {"uid": "local", "email": ""}
-        store.set_user("local")
+        # On a device (no server) the page tells which signed-in person is using it, so two people sharing a phone keep separate projects.
+        # Nothing is protected by this: the folder is on the device itself.
+        uid = request.headers.get("X-Device-User", "")
+        try:
+            store.set_user(uid or "local")
+        except ValueError:
+            uid = ""
+            store.set_user("local")
+        g.user = {"uid": uid or "local", "email": ""}
         return None
     g.user = auth.read_cookie(request.cookies.get(auth.COOKIE))
     if g.user:
@@ -86,6 +93,35 @@ def _copy_to_cloud(resp):
     return resp
 
 
+@app.route("/api/_cloud/plan", methods=["POST"])
+def api_cloud_plan():
+    """Device only: what the page must write to Firestore so that its copy of this project matches the folder."""
+    if auth.enabled():
+        abort(404)
+    b = request.get_json(silent=True) or {}
+    try:
+        d = store.project_dir(b.get("pid", ""))
+    except KeyError:
+        return jsonify(error="unknown project"), 404
+    return jsonify(cloudpack.plan(d, b["pid"], b.get("remote") or []))
+
+
+@app.route("/api/_cloud/restore", methods=["POST"])
+def api_cloud_restore():
+    """Device only: rebuild a project folder from the pieces the page read from Firestore."""
+    if auth.enabled():
+        abort(404)
+    b = request.get_json(silent=True) or {}
+    pid = b.get("pid", "")
+    if not re.fullmatch(r"[a-f0-9]{8}", pid):
+        return jsonify(error="bad project id"), 400
+    try:
+        n = cloudpack.restore(os.path.join(store._root(), pid), b.get("files") or [])
+    except (ValueError, KeyError, TypeError) as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(ok=True, files=n)
+
+
 @app.route("/api/cloud")
 def api_cloud():
     st = cloud.status()
@@ -115,7 +151,8 @@ def device_page():
     if request.args.get("bundled"):
         head = ('<script>window.__stdcheckBundled=true;</script>'
                 '<script src="/static/live/build-info.js"></script><script src="/static/live/plan.js"></script>'
-                '<script src="/static/live/live.js"></script><script src="/static/device/device.js"></script></head>')
+                '<script src="/static/live/live.js"></script><script src="/static/device/cloud.js"></script>'
+                '<script src="/static/device/device.js"></script></head>')
         return html.replace("</head>", head, 1)
     # Where to process is the user's choice, kept on the device: the server (fast, may be left in the background; the default) or this phone.
     go = '<script>try{if(localStorage.getItem("stdcheck_mode")!=="device"){window.__stdcheckGoServer=true;location.replace("/");}}catch(e){}</script>'

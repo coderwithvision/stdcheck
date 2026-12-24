@@ -31,7 +31,8 @@ def test_bundle_is_self_contained_and_has_no_server_redirect(tmp_path):
 def test_build_info_and_file_list(tmp_path):
     out, info = _build(tmp_path, build=7)
     js = open(os.path.join(out, "static", "live", "build-info.js")).read()
-    assert json.loads(js.split("=", 1)[1].rstrip(";\n")) == info
+    first = js.splitlines()[0]
+    assert json.loads(first.split("=", 1)[1].rstrip(";")) == info
     lst = json.load(open(os.path.join(out, "files.json")))
     assert lst["version"] == "1.0.7"
     paths = {f["p"] for f in lst["files"]}
@@ -74,7 +75,7 @@ def test_live_update_flow_on_a_fake_phone(tmp_path):
         import pytest
         pytest.skip("node is not installed")
     out, _ = _build(tmp_path, build=7, feed="https://f.test/update")
-    for t in ("live_plan.test.js",):
+    for t in ("live_plan.test.js", "cloud_js.test.js"):
         r = subprocess.run([node, os.path.join(ROOT, "tests", t)], capture_output=True, text=True, timeout=60)
         assert r.returncode == 0, r.stdout + r.stderr
     r = subprocess.run([node, os.path.join(ROOT, "tests", "live_flow.test.js"), out], capture_output=True, text=True, timeout=60)

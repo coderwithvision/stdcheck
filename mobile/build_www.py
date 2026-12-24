@@ -42,8 +42,11 @@ def build(out, build_no=0, feed=""):
     shutil.copytree(os.path.join(ROOT, "static"), os.path.join(out, "static"), ignore=shutil.ignore_patterns("__pycache__"))
     nid = native_id()
     info = {"build": int(build_no), "native": nid, "feed": feed.rstrip("/")}
+    cfg = json.load(open(os.path.join(ROOT, "firebase-app-config.json"), encoding="utf-8"))
+    cfg.pop("_help", None)
     with open(os.path.join(out, "static", "live", "build-info.js"), "w", encoding="utf-8") as f:
         f.write("window.STDCHECK_BUILD=" + json.dumps(info) + ";\n")
+        f.write("window.STDCHECK_FIREBASE=" + json.dumps(cfg) + ";\n")       # public identifiers only; the rules decide who may do what
     with open(os.path.join(out, "native-id.txt"), "w") as f:
         f.write(nid)
     files = []

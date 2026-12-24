@@ -1,0 +1,14 @@
+{
+  "enabled": false,
+  "_help": "Set enabled to true and fill in firebase (the Firebase console's web app config) and owners (e-mail addresses that may add testers). Until then the app runs without sign-in and keeps projects only on the phone.",
+  "owners": [],
+  "firestoreDatabaseId": "(default)",
+  "firebase": {
+    "apiKey": "",
+    "authDomain": "",
+    "projectId": "",
+    "storageBucket": "",
+    "messagingSenderId": "",
+    "appId": ""
+  }
+}

@@ -2,5 +2,15 @@
   "appId": "com.stdcheck.app",
   "appName": "StdCheck",
   "webDir": "mobile/www",
-  "android": { "allowMixedContent": false }
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": [
+        "google.com"
+      ]
+    }
+  }
 }

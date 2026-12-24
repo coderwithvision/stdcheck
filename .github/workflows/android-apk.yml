@@ -112,6 +112,14 @@ jobs:
         run: npx cap add android
 
       # A rising version number lets each new build install over the old one.
+      # Native Google sign-in needs the file from the Firebase console (Project settings -> Your apps -> Android -> google-services.json).
+      - name: Firebase file (google-services.json)
+        env:
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GS" ]; then echo "$GS" | tr -d '[:space:]' | base64 -d > android/app/google-services.json; echo "using google-services.json from the secret";
+          else echo "::warning::GOOGLE_SERVICES_JSON_B64 is not set: this APK has no Google sign-in. See docs/FIREBASE_SETUP.md."; fi
+
       - name: Number this build
         run: sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/" android/app/build.gradle
 
@@ -136,6 +144,17 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+
+      # Google sign-in works only if this fingerprint is listed under the Android app in the Firebase console.
+      - name: Show the signing fingerprint
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          GOT=$("$APKSIGNER" verify --print-certs "$APK" 2>&1 | grep -i 'certificate SHA-1' | head -1 | sed 's/.*: *//' | tr -d ': ' | tr 'A-F' 'a-f')
+          WANT=$(grep -o '"certificate_hash": *"[0-9a-fA-F]*"' android/app/google-services.json 2>/dev/null | sed 's/.*: *"//;s/"//' | tr 'A-F' 'a-f')
+          if [ -n "$GOT" ] && echo "$WANT" | grep -qx "$GOT"; then MSG="Signing key matches Firebase. Google sign-in should work.";
+          else MSG="Add this SHA-1 under the Android app in the Firebase console (Project settings -> Your apps -> Add fingerprint), download google-services.json again and update the secret: $GOT"; echo "::warning::$MSG"; fi
+          { echo "### Signing check"; echo ""; echo "APK SHA-1: \`$GOT\`"; echo ""; echo "$MSG"; } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:

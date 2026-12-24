@@ -1,0 +1,45 @@
+# Publishes firestore.rules to StdCheck's Firebase project, so rules never have to be pasted into the console.
+# Runs when the rules or the config (owners) change on main, or by hand: Actions -> "Publish Firestore rules" -> Run workflow.
+# One-time setup: the secret FIREBASE_SERVICE_ACCOUNT (the downloaded service-account key file as text), see docs/FIREBASE_SETUP.md.
+name: Publish Firestore rules
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['firestore.rules', 'firebase-app-config.json', 'scripts/publish-rules.mjs', '.github/workflows/deploy-firestore-rules.yml']
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check what is set up
+        id: have
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          ENABLED=$(node -p "require('./firebase-app-config.json').enabled === true")
+          if [ "$ENABLED" != "true" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::firebase-app-config.json says enabled=false, so no rules were published."
+          elif [ -z "$SA" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT is not set, so the rules were not published. See docs/FIREBASE_SETUP.md."
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish the rules
+        if: steps.have.outputs.ok == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          node scripts/publish-rules.mjs
+          PROJECT=$(node -p "require('./firebase-app-config.json').firebase.projectId")
+          { echo "### Firestore rules published"; echo ""; echo "Project \`$PROJECT\`."; } >> "$GITHUB_STEP_SUMMARY"
