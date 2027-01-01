@@ -51,7 +51,7 @@ def test_publish_script_fills_in_the_owners(tmp_path):
     (work / "firebase-app-config.json").write_text(json.dumps(cfg))
     # the script would call Google: run only its first lines, up to reading the rules, by evaluating them with the network functions stubbed
     src = (work / "scripts" / "publish-rules.mjs").read_text()
-    head = src.split("const b64 =")[0].replace("import crypto from 'node:crypto';", "").replace("const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');", "const sa = {private_key: 'k', client_email: 'e'};")
+    head = src.split("const b64 =")[0].replace("import crypto from 'node:crypto';", "").replace("const sa = JSON.parse(rawSecret.startsWith", "const sa = {private_key: 'k', client_email: 'e'}; const unused = (rawSecret.startsWith").replace("|| '{}');\nif (!sa", "|| '{}');\nif (!sa")
     (work / "t.mjs").write_text(head + "\nconsole.log(rules.match(/mail\\(\\) in \\[[^\\]]*\\]/)[0]);\n")
     r = subprocess.run([node, "t.mjs"], cwd=work, capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr

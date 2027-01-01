@@ -7,7 +7,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
-const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
+// The secret may hold the downloaded key file as it is, or the same file as base64 text.
+const rawSecret = (process.env.FIREBASE_SERVICE_ACCOUNT || '').trim();
+const sa = JSON.parse(rawSecret.startsWith('{') ? rawSecret : Buffer.from(rawSecret.replace(/\s+/g, ''), 'base64').toString('utf8') || '{}');
 if (!sa.private_key || !sa.client_email) throw new Error('FIREBASE_SERVICE_ACCOUNT is empty or is not the downloaded key file.');
 const cfg = JSON.parse(fs.readFileSync('firebase-app-config.json', 'utf8'));
 const project = cfg.firebase && cfg.firebase.projectId;
