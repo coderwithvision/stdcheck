@@ -1,0 +1,2 @@
+window.STDCHECK_BUILD={"build": 39, "native": "87bc84890f", "feed": "https://coderwithvision.github.io/stdcheck/update"};
+window.STDCHECK_FIREBASE={"enabled": true, "owners": ["naveen07041990@gmail.com"], "firestoreDatabaseId": "(default)", "firebase": {"apiKey": "AIzaSyCEqAOFDkmg8Fk2SOsp1vqQW1plNKXC2RI", "authDomain": "stdcheck-app.firebaseapp.com", "projectId": "stdcheck-app", "storageBucket": "stdcheck-app.firebasestorage.app", "messagingSenderId": "540822700537", "appId": "1:540822700537:web:2cbe3ecedc473b6b1f7d28"}};

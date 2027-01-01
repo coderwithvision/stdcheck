@@ -151,12 +151,19 @@
 
   // ---- fetch("/api/...") is answered here ---------------------------------------------------------------------------
   let timing = "", started = 0;
+  const PROJECT_URL = /^\/api\/p\/([a-f0-9]{8})(\/|$|\?)/;
   async function deviceFetch(url, init) {
+    const Cl = window.StdCloud;
+    if (Cl && Cl.enabled) {                                       // the Access page, the database meter and the cloud pill are answered by cloud.js
+      const early = await Cl.handle((init.method || "GET").toUpperCase(), url, init);
+      if (early) return early;
+    }
     await ready;
     if (!busy) started = Date.now();
     const method = (init.method || "GET").toUpperCase();
     const headers = {};
     new Headers(init.headers || {}).forEach((v, k) => { headers[k] = v; });
+    if (Cl && Cl.uid) Object.assign(headers, Cl.headers());       // which signed-in person is using this phone (their own project folder)
     let body = null, ctype = headers["content-type"] || null;
     busy++; busySince = busy === 1 ? Date.now() : busySince;
     try {
@@ -179,6 +186,26 @@
         await runOcr(fd, wanted);
         showToast("Processing on this device…");
       }
+      // a project that exists only in the cloud copy (opened on a new phone): fetch it, then ask again
+      const pm = PROJECT_URL.exec(url);
+      if (Cl && Cl.enabled && Cl.uid && res.status === 404 && pm && Cl.hasRemote(pm[1])) {
+        showToast("Fetching the project from your cloud copy…");
+        try { if (await Cl.restore(pm[1])) { res = await call({type: "request", method, path: url, ctype, body, headers}, []); } } catch (e) { console.warn("restore failed", e); }
+      }
+      // the list of projects also shows the ones that exist only in the cloud copy
+      if (Cl && Cl.enabled && Cl.uid && method === "GET" && url.split("?")[0] === "/api/projects" && res.status === 200) {
+        try {
+          const mine = JSON.parse(new TextDecoder().decode(res.body)), have = new Set(mine.map(p => p.id));
+          for (const p of await Cl.listRemote()) if (!have.has(p.id)) mine.push(Object.assign({cloud: true}, p));
+          mine.sort((a, b) => (a.created || "").localeCompare(b.created || "") || a.id.localeCompare(b.id));
+          res = {status: 200, headers: res.headers, body: new TextEncoder().encode(JSON.stringify(mine))};
+        } catch (e) { console.warn("project list merge failed", e); }
+      }
+      // a changed project is copied to the cloud a moment later
+      if (Cl && Cl.enabled && Cl.uid && method !== "GET" && res.status < 400) {
+        const id = pm ? pm[1] : (url.split("?")[0] === "/api/projects" && method === "POST" ? ((() => { try { return JSON.parse(new TextDecoder().decode(res.body)).id; } catch (e) { return null; } })()) : null);
+        if (id) Cl.touch(id);
+      }
       const h = new Headers(); for (const [k, v] of res.headers) h.append(k, v);
       return new Response(res.status === 204 || res.status === 304 ? null : res.body, {status: res.status, headers: h});
     } finally {
@@ -189,6 +216,10 @@
       }
     }
   }
+  if (window.StdCloud) window.StdCloud.setEngine(async (path, obj) => {
+    const r = await deviceFetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(obj)});
+    return {status: r.status, json: await r.json().catch(() => ({}))};
+  });
   window.fetch = (input, init = {}) => {
     const url = typeof input === "string" ? input : (input && input.url) || "";
     if (url.startsWith("/api/")) return deviceFetch(url, init);

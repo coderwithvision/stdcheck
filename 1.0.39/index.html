@@ -127,7 +127,7 @@
   }
 </style>
 <style id="stagecss"></style>
-<script>window.__stdcheckBundled=true;</script><script src="/static/live/build-info.js"></script><script src="/static/live/plan.js"></script><script src="/static/live/live.js"></script><script src="/static/device/device.js"></script></head>
+<script>window.__stdcheckBundled=true;</script><script src="/static/live/build-info.js"></script><script src="/static/live/plan.js"></script><script src="/static/live/live.js"></script><script src="/static/device/cloud.js"></script><script src="/static/device/device.js"></script></head>
 <body>
 <header>
   <h1>StdCheck</h1><span>staged processing of standards</span><span id="ver" title="The build id is the short id of the published change; if it is not the newest one, an old copy of the app is running" style="opacity:.7;font-size:12px">v</span><span class="sp"></span>
@@ -1010,7 +1010,8 @@ async function boot() {
   };
   $("#signout").onclick = async () => { await fetch("/api/session", {method:"DELETE"}); await auth.signOut(); location.reload(); };
 }
-boot();
+// The installed app signs in and keeps the cloud copy itself (static/device/cloud.js); otherwise the page's own sign-in below is used.
+(async () => { if (window.StdCloud && await StdCloud.boot()) return; boot(); })();
 </script>
 </body>
 </html>
