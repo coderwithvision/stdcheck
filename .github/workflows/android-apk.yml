@@ -117,7 +117,18 @@ jobs:
         env:
           GS: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
-          if [ -n "$GS" ]; then echo "$GS" | tr -d '[:space:]' | base64 -d > android/app/google-services.json; echo "using google-services.json from the secret";
+          # The secret may hold the file as it is, or its base64 text.
+          if [ -n "$GS" ]; then
+            printf '%s' "$GS" > /tmp/gs.raw
+            if head -c1 /tmp/gs.raw | grep -q '{'; then cp /tmp/gs.raw android/app/google-services.json
+            else tr -d '[:space:]\000\377\376' < /tmp/gs.raw | base64 -d > android/app/google-services.json 2>/dev/null || true; fi
+            if node -e "const j=JSON.parse(require('fs').readFileSync('android/app/google-services.json','utf8')); if(!j.client||!j.client.length) process.exit(1)" 2>/dev/null; then
+              echo "using google-services.json from the secret"
+            else
+              rm -f android/app/google-services.json
+              echo "::error::GOOGLE_SERVICES_JSON_B64 is not a usable google-services.json (neither the file itself nor its base64). Paste the file's whole text as the secret, or its base64."
+              exit 1
+            fi
           else echo "::warning::GOOGLE_SERVICES_JSON_B64 is not set: this APK has no Google sign-in. See docs/FIREBASE_SETUP.md."; fi
 
       - name: Number this build

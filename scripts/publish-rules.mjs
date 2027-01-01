@@ -10,7 +10,11 @@ import fs from 'node:fs';
 // The secret may hold the downloaded key file as it is, or the same file as base64 text.
 const rawSecret = (process.env.FIREBASE_SERVICE_ACCOUNT || '').trim();
 const sa = JSON.parse(rawSecret.startsWith('{') ? rawSecret : Buffer.from(rawSecret.replace(/\s+/g, ''), 'base64').toString('utf8') || '{}');
-if (!sa.private_key || !sa.client_email) throw new Error('FIREBASE_SERVICE_ACCOUNT is empty or is not the downloaded key file.');
+if (!sa.private_key || !sa.client_email) {
+  const what = sa.project_info ? 'that is the google-services.json file; the service-account key file is a different download (Project settings -> Service accounts -> Generate new private key)'
+    : 'it has these fields: ' + (Object.keys(sa).join(', ') || 'none');
+  throw new Error('FIREBASE_SERVICE_ACCOUNT is not the service-account key file: ' + what + '.');
+}
 const cfg = JSON.parse(fs.readFileSync('firebase-app-config.json', 'utf8'));
 const project = cfg.firebase && cfg.firebase.projectId;
 if (!project) throw new Error('firebase-app-config.json has no firebase.projectId yet.');
